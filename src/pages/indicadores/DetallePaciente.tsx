@@ -63,6 +63,7 @@ export interface Detalle {
   horas_ventilacion_mecanica: number | null
   complicacion_pop: string | null
   fecha_traslado_intermedio: string | null
+  traslado_intermedio_no_aplica: boolean
   dias_uci: number | null
   fecha_salida: string | null
   dias_hospitalizacion: number | null
@@ -133,7 +134,8 @@ const claseDatos = 'grid grid-cols-2 gap-x-4 gap-y-3.5 px-4 py-3.5 text-sm'
 export function FichaDetalle({ d, adultos }: { d: Detalle; adultos: boolean }) {
   // Un módulo sin ningún dato todavía no se ha diligenciado: se dice así, en vez de una lista de rayas.
   const sinDatos = (valores: unknown[]) => valores.every((v) => v === null || v === undefined)
-  const sinPostoperatorio = sinDatos([d.unidad_pop, d.horas_ventilacion_mecanica, d.complicacion_pop, d.fecha_traslado_intermedio, d.fecha_salida, d.condicion_salida])
+  const sinPostoperatorio = !d.traslado_intermedio_no_aplica
+    && sinDatos([d.unidad_pop, d.horas_ventilacion_mecanica, d.complicacion_pop, d.fecha_traslado_intermedio, d.fecha_salida, d.condicion_salida])
   const sinSeguimiento = sinDatos([d.fecha_control_cirugia, d.rehabilitacion_cardiaca, d.estado_herida, d.fecha_llamada_15_dias, d.llamado_15_dias, d.persona_recibe_llamada, d.reingreso_30_dias, d.observaciones])
   const telefonos = d.telefonos.length ? d.telefonos.join(' · ') : d.sin_telefono ? 'No tiene' : null
 
@@ -146,7 +148,7 @@ export function FichaDetalle({ d, adultos }: { d: Detalle; adultos: boolean }) {
           <Dato etiqueta={d.telefonos.length > 1 ? 'Teléfonos' : 'Teléfono'}>{telefonos}</Dato>
           <Dato etiqueta="Sexo">{d.sexo}</Dato>
           <Dato etiqueta="Fecha de nacimiento">{fecha(d.fecha_nacimiento)}</Dato>
-          <Dato etiqueta="Edad en la cirugía">{formatearEdad(d.fecha_nacimiento, d.fecha_cirugia) || null}</Dato>
+          <Dato etiqueta="Edad en la cirugía">{formatearEdad(d.fecha_nacimiento, d.fecha_cirugia, !adultos) || null}</Dato>
           <Dato etiqueta="EPS">{d.eps}</Dato>
           <Dato etiqueta="Peso">{conUnidad(d.peso_kg, 'kg')}</Dato>
           <Dato etiqueta="Talla">{conUnidad(d.talla_cm, 'cm')}</Dato>
@@ -217,7 +219,7 @@ export function FichaDetalle({ d, adultos }: { d: Detalle; adultos: boolean }) {
           <Dato etiqueta="Unidad postoperatoria">{d.unidad_pop}</Dato>
           <Dato etiqueta="Ventilación mecánica">{conUnidad(d.horas_ventilacion_mecanica, 'h')}</Dato>
           <Dato etiqueta="Complicación postoperatoria" ancho>{d.complicacion_pop}</Dato>
-          <Dato etiqueta="Traslado a intermedio">{fecha(d.fecha_traslado_intermedio)}</Dato>
+          <Dato etiqueta="Traslado a intermedio">{d.traslado_intermedio_no_aplica ? 'N/A' : fecha(d.fecha_traslado_intermedio)}</Dato>
           <Dato etiqueta="Estancia en UCI">{dias(d.dias_uci)}</Dato>
           <Dato etiqueta="Fecha de salida">{fecha(d.fecha_salida)}</Dato>
           <Dato etiqueta="Hospitalización">{dias(d.dias_hospitalizacion)}</Dato>

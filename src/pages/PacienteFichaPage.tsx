@@ -2,10 +2,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Cargando, MensajeError } from '../components/Estados'
+import { EliminarFichaClinica } from '../components/EliminarFichaClinica'
 import { FichaPaciente, type NumeroModulo } from '../components/FichaPaciente'
 import { IconoPacientes } from '../components/iconos'
 import { api } from '../lib/api'
-import { formatearEdad } from '../lib/fechas'
+import { formatearEdadPediatrica } from '../lib/fechas'
 import type { PacienteDetalle, PacienteResumen } from '../types/db'
 import { Modulo1Form } from './modulos/Modulo1Form'
 import { Modulo2Form } from './modulos/Modulo2Form'
@@ -62,6 +63,7 @@ export function PacienteFichaPage() {
       rutaListado="/pacientes"
       etiquetaListado="Pacientes pediátricos"
       esNuevo={esNuevo}
+      acciones={paciente && !paciente.eliminado && <EliminarFichaClinica grupo="pediatricos" id={paciente.id} numero={paciente.numero_paciente} />}
       titulo={esNuevo ? 'Nuevo paciente' : (paciente?.nombre_completo ?? '')}
       avatar={esNuevo ? <IconoPacientes className="h-6 w-6" /> : iniciales(paciente?.nombre_completo ?? '?')}
       subtitulo={esNuevo ? 'Completa el Módulo 1 para crear la ficha.' : paciente && `Paciente N° ${paciente.numero_paciente}`}
@@ -69,7 +71,7 @@ export function PacienteFichaPage() {
         !esNuevo && paciente
           ? [
               { etiqueta: 'Identificación', valor: paciente.identificacion },
-              { etiqueta: 'Edad', valor: formatearEdad(paciente.fecha_nacimiento) || '—' },
+              { etiqueta: 'Edad', valor: formatearEdadPediatrica(paciente.fecha_nacimiento) || '—' },
               { etiqueta: 'Diagnóstico', valor: resumen?.diagnostico_valor ?? 'Sin diagnóstico', ancho: true },
             ]
           : undefined

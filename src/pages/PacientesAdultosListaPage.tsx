@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { claseBotonPrimario, claseBotonSecundario, claseBotonTexto, claseInput } from '../components/Campo'
 import { EncabezadoPagina } from '../components/EncabezadoPagina'
 import { EstadoVacio, MensajeError } from '../components/Estados'
+import { FilasPendientesRevision } from '../components/FilasPendientesRevision'
 import { LeyendaModulos, ProgresoModulos } from '../components/ProgresoModulos'
 import { TarjetaKpi } from '../components/TarjetaKpi'
 import {
@@ -19,6 +20,7 @@ import {
   IconoReloj,
 } from '../components/iconos'
 import { useOpciones } from '../hooks/useOpciones'
+import { useFilasPendientesRevision } from '../hooks/useFilasPendientesRevision'
 import { api, consulta } from '../lib/api'
 import { ACTUALIZACION_PERIODICA } from '../lib/clienteConsultas'
 import { formatearEdad, formatearFecha } from '../lib/fechas'
@@ -44,7 +46,7 @@ const FILTROS_INICIALES: Filtros = {
   fechaCirugiaHasta: '',
 }
 
-type EstadoFicha = 'todos' | 'completos' | 'pendientes'
+type EstadoFicha = 'todos' | 'completos' | 'pendientes' | 'revision'
 
 const TAMANO_PAGINA = 25
 
@@ -164,9 +166,11 @@ export function PacientesAdultosListaPage() {
   const [pagina, setPagina] = useState(1)
   const [filtrosAbiertos, setFiltrosAbiertos] = useState(false)
   const refListado = useRef<HTMLElement>(null)
+  const refPendientesRevision = useRef<HTMLHeadingElement>(null)
 
   const busquedaPausada = useValorPausado(filtros.busqueda, 300)
   const busquedaEfectiva = filtros.busqueda.trim() === '' ? '' : busquedaPausada
+  const revision = useFilasPendientesRevision('adultos', busquedaEfectiva)
   const { data: pacientes, isLoading, isFetching, isPlaceholderData, error } = usePacientesAdultos({ ...filtros, busqueda: busquedaEfectiva })
   const actualizando = isFetching && isPlaceholderData
 
@@ -179,6 +183,9 @@ export function PacientesAdultosListaPage() {
     (filtros.fechaCirugiaDesde || filtros.fechaCirugiaHasta ? 1 : 0)
   const hayFiltrosServidor = filtrosDelPanel > 0 || filtros.busqueda.trim() !== ''
   const hayFiltros = hayFiltrosServidor || estadoFicha !== 'todos'
+  const cantidadFilasPorRevisar = revision.data?.length ?? 0
+  const revisionesEnResultado = filtrosDelPanel === 0 ? revision.coincidencias : []
+  const visiblesRevision = estadoFicha === 'todos' || estadoFicha === 'revision' ? revisionesEnResultado : []
 
   const conteos = useMemo(() => {
     const total = pacientes?.length ?? 0
@@ -187,9 +194,11 @@ export function PacientesAdultosListaPage() {
   }, [pacientes])
 
   const visibles = useMemo(() => {
+    if (estadoFicha === 'revision') return []
     if (!pacientes || estadoFicha === 'todos') return pacientes ?? []
     return pacientes.filter((p) => fichaCompleta(estadosDe(p)) === (estadoFicha === 'completos'))
   }, [pacientes, estadoFicha])
+  const totalVisibles = visibles.length + visiblesRevision.length
 
   const totalPaginas = Math.max(1, Math.ceil(visibles.length / TAMANO_PAGINA))
   const paginaActual = Math.min(pagina, totalPaginas)
@@ -198,13 +207,22 @@ export function PacientesAdultosListaPage() {
 
   const porcentaje = (n: number) => (conteos.total ? Math.round((n / conteos.total) * 100) : 0)
 
+  useEffect(() => {
+    const destino = estadoFicha === 'revision' ? refPendientesRevision.current
+      : estadoFicha === 'pendientes' ? refListado.current : null
+    destino?.focus({ preventScroll: true })
+    destino?.scrollIntoView({ block: 'start' })
+  }, [estadoFicha])
+
   function actualizarFiltro<K extends keyof Filtros>(clave: K, valor: Filtros[K]) {
     setFiltros((prev) => ({ ...prev, [clave]: valor }))
+    if (clave !== 'busqueda' && valor && estadoFicha === 'revision') setEstadoFicha('todos')
     setPagina(1)
   }
 
   function cambiarEstadoFicha(estado: EstadoFicha) {
     setEstadoFicha(estado)
+    if (estado === 'revision') setFiltros(FILTROS_INICIALES)
     setPagina(1)
   }
 
@@ -236,17 +254,17 @@ export function PacientesAdultosListaPage() {
       />
 
       {(pacientes || isLoading) && (
-        <div className="mb-6 grid grid-cols-3 gap-2.5 sm:gap-4">
+        <div className={cn('mb-6 grid gap-2.5 sm:gap-4', cantidadFilasPorRevisar > 0 ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-3')}>
           {pacientes ? (
             <>
               <TarjetaKpi
-                etiqueta="Total de pacientes"
+                etiqueta="Total de fichas clínicas"
                 valor={String(conteos.total)}
                 icono={<IconoAdultos className="h-4 w-4" />}
-                detalle={hayFiltrosServidor ? 'Con los filtros aplicados' : 'Registrados en el sistema'}
+                detalle={hayFiltrosServidor ? 'Con los filtros aplicados' : 'Registradas en el sistema'}
                 segmentos={[
-                  { porcentaje: conteos.total ? (conteos.completos / conteos.total) * 100 : 0, clase: 'bg-emerald-500' },
-                  { porcentaje: conteos.total ? (conteos.pendientes / conteos.total) * 100 : 0, clase: 'bg-amber-400' },
+                  { porcentaje: porcentaje(conteos.completos), clase: 'bg-emerald-500' },
+                  { porcentaje: porcentaje(conteos.pendientes), clase: 'bg-amber-400' },
                 ]}
                 onClick={() => cambiarEstadoFicha('todos')}
                 activo={estadoFicha === 'todos'}
@@ -257,7 +275,7 @@ export function PacientesAdultosListaPage() {
                 valor={String(conteos.completos)}
                 tono="exito"
                 icono={<IconoCheck className="h-4 w-4" />}
-                detalle={`${porcentaje(conteos.completos)}% del total`}
+                detalle={`${porcentaje(conteos.completos)}% de las fichas clínicas`}
                 progreso={porcentaje(conteos.completos)}
                 onClick={() => cambiarEstadoFicha(estadoFicha === 'completos' ? 'todos' : 'completos')}
                 activo={estadoFicha === 'completos'}
@@ -268,12 +286,25 @@ export function PacientesAdultosListaPage() {
                 valor={String(conteos.pendientes)}
                 tono="advertencia"
                 icono={<IconoReloj className="h-4 w-4" />}
-                detalle={`${porcentaje(conteos.pendientes)}% del total`}
+                detalle={`${porcentaje(conteos.pendientes)}% de las fichas clínicas`}
                 progreso={porcentaje(conteos.pendientes)}
                 onClick={() => cambiarEstadoFicha(estadoFicha === 'pendientes' ? 'todos' : 'pendientes')}
                 activo={estadoFicha === 'pendientes'}
                 titulo="Mostrar solo las fichas con módulos pendientes"
+                accion="Ver fichas pendientes"
               />
+              {cantidadFilasPorRevisar > 0 && (
+                <TarjetaKpi
+                  etiqueta="Filas de Excel por revisar"
+                  valor={String(cantidadFilasPorRevisar)}
+                  tono="advertencia"
+                  icono={<IconoReloj className="h-4 w-4" />}
+                  accion="Ir a las filas pendientes"
+                  onClick={() => cambiarEstadoFicha(estadoFicha === 'revision' ? 'todos' : 'revision')}
+                  activo={estadoFicha === 'revision'}
+                  titulo="Ir a todas las filas de Excel pendientes de revisión"
+                />
+              )}
             </>
           ) : (
             Array.from({ length: 3 }).map((_, i) => (
@@ -293,6 +324,7 @@ export function PacientesAdultosListaPage() {
 
       <section
         ref={refListado}
+        tabIndex={-1}
         aria-label="Listado de pacientes adultos"
         className="scroll-mt-[calc(var(--alto-encabezado)+1rem)] overflow-clip rounded-xl border border-slate-200/80 bg-white shadow-[var(--sombra-tarjeta)]"
       >
@@ -400,10 +432,16 @@ export function PacientesAdultosListaPage() {
 
         <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 border-t border-slate-100 px-4 py-2 text-sm sm:px-5">
           <p className="tabular-nums text-slate-700" aria-live="polite">
-            {pacientes ? (
+            {pacientes && !revision.isLoading ? (
               <>
-                <span className="font-semibold text-slate-900">{visibles.length}</span>{' '}
-                {visibles.length === 1 ? 'paciente' : 'pacientes'}
+                {estadoFicha !== 'revision' && (
+                  <>
+                    <span className="font-semibold text-slate-900">{visibles.length}</span>{' '}
+                    {visibles.length === 1 ? 'ficha clínica' : 'fichas clínicas'}
+                  </>
+                )}
+                {(estadoFicha === 'revision' || visiblesRevision.length > 0) &&
+                  `${estadoFicha === 'revision' ? '' : ' · '}${visiblesRevision.length} ${visiblesRevision.length === 1 ? 'fila' : 'filas'} de Excel por revisar`}
                 {hayFiltros && ' con los filtros aplicados'}
               </>
             ) : (
@@ -412,7 +450,7 @@ export function PacientesAdultosListaPage() {
           </p>
           {estadoFicha !== 'todos' && (
             <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 py-0.5 pl-2.5 pr-0.5 text-xs font-medium text-slate-900">
-              {estadoFicha === 'completos' ? 'Solo fichas completas' : 'Solo con módulos pendientes'}
+              {estadoFicha === 'completos' ? 'Solo fichas completas' : estadoFicha === 'revision' ? 'Solo pendientes de revisión' : 'Solo con módulos pendientes'}
               <button
                 type="button"
                 onClick={() => cambiarEstadoFicha('todos')}
@@ -443,9 +481,19 @@ export function PacientesAdultosListaPage() {
           </div>
         )}
 
-        {isLoading && <EsqueletoListado />}
+        {revision.isError && (
+          <div className="px-4 pb-3 sm:px-5">
+            <MensajeError>No se pudieron cargar los registros pendientes de revisión.</MensajeError>
+          </div>
+        )}
+        {estadoFicha === 'todos' && filtrosDelPanel > 0 && revision.coincidencias.length > 0 && (
+          <p className="px-4 pb-3 text-xs text-slate-600 sm:px-5">Los filtros clínicos se aplican a las fichas. Para ver las filas del archivo, elige «Ir a las filas pendientes».</p>
+        )}
+        <FilasPendientesRevision filas={visiblesRevision} grupo="adultos" refEncabezado={refPendientesRevision} />
 
-        {pacientes && visibles.length === 0 && (
+        {(isLoading || revision.isLoading) && <EsqueletoListado />}
+
+        {pacientes && !revision.isLoading && !revision.isError && totalVisibles === 0 && (
           <EstadoVacio
             icono={hayFiltros ? <IconoBuscar className="h-6 w-6" /> : <IconoAdultos className="h-6 w-6" />}
             titulo={hayFiltros ? 'Sin resultados' : 'Aún no hay pacientes'}

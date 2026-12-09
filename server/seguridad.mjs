@@ -39,3 +39,11 @@ export function saludSoloLocal(req, res, next) {
   res.setHeader('Cache-Control', 'no-store')
   next()
 }
+
+export function puedeUsarSesionLocal(req) {
+  if (!config.localPasswordLogin || req.app.get('trust proxy') !== 0) return false
+  if (!req.socket.encrypted || req.socket.localAddress !== '127.0.0.1' || req.socket.remoteAddress !== '127.0.0.1') return false
+  if (Object.keys(req.headers).some((nombre) => nombre === 'forwarded' || nombre === 'via' || nombre === 'x-real-ip' || nombre.startsWith('x-forwarded-'))) return false
+  const certificado = req.socket.getX509Certificate?.()
+  return Boolean(certificado?.checkHost('localhost') && certificado.checkIssued(certificado) && certificado.verify(certificado.publicKey))
+}

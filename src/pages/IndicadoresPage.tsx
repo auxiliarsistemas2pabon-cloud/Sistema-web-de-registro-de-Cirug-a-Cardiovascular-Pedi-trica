@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { claseBotonTexto, claseInput } from '../components/Campo'
+import { claseBotonSecundarioCompacto, claseBotonTexto, claseInput } from '../components/Campo'
 import { EncabezadoPagina } from '../components/EncabezadoPagina'
 import { Cargando, MensajeError } from '../components/Estados'
 import { GraficoBarras } from '../components/GraficoBarras'
@@ -27,25 +27,16 @@ import {
 import { TarjetaKpi } from '../components/TarjetaKpi'
 import { useOpciones } from '../hooks/useOpciones'
 import { api } from '../lib/api'
-import { hoyIso } from '../lib/fechas'
+import { ACTUALIZACION_PERIODICA } from '../lib/clienteConsultas'
 import { COLOR_SIN_DATO, esSinDato, type Dato, type PropsSeleccion } from '../lib/graficos'
 import { useGrupoActivo, type GrupoActivo } from '../lib/grupoActivo'
 import { DetalleIndicador } from './indicadores/DetalleIndicador'
 import { NOMBRE_CAMPO, type CampoFiltro, type Filtro } from './indicadores/filtros'
+import { GraficoCirugiasPorMes, type ProcedimientosPorMes } from './indicadores/GraficoCirugiasPorMes'
 import { esIndicadorClave, type IndicadorClave } from './indicadores/indicadoresClave'
 import { MatrizResumen, type Estadisticas, type PacienteMatriz } from './indicadores/MatrizResumen'
 
 const MESES = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
-
-function haceMeses(meses: number): string {
-  const fecha = new Date()
-  fecha.setMonth(fecha.getMonth() - meses)
-  return fecha.toLocaleDateString('en-CA')
-}
-
-function inicioDeAnio(): string {
-  return `${new Date().getFullYear()}-01-01`
-}
 
 interface Resumen {
   total_cirugias: number
@@ -141,8 +132,14 @@ function mesesContinuos(porMes: { anio: number; mes: number; total_cirugias: num
   })
 }
 
-/** Cada cuánto se vuelven a pedir los indicadores mientras la página está abierta y visible. */
-const INTERVALO_ACTUALIZACION_MS = 60_000
+function mesesDeProcedimientos(meses: string[], limites?: [string, string]): Dato[] {
+  if (!meses.length) return []
+  const fechas = limites?.every((fecha) => /^\d{4}-\d{2}-\d{2}$/.test(fecha)) ? limites : meses
+  return mesesContinuos(fechas.map((clave) => {
+    const [anio, mes] = clave.slice(0, 7).split('-').map(Number)
+    return { anio, mes, total_cirugias: 0 }
+  }))
+}
 
 /** El módulo pediátrico clasifica el riesgo con RACHS-1 (categórico, I a VI); el de adultos con
  * EuroSCORE (un porcentaje continuo), así que cada grupo trae su propio desglose de riesgo con su
@@ -156,9 +153,8 @@ const INTERVALO_ACTUALIZACION_MS = 60_000
 function useIndicadores(grupo: GrupoActivo, desde: string, hasta: string, filtros: Filtro[]) {
   const enviados = filtros.map(({ campo, valor }) => ({ campo, valor }))
   return useQuery({
+    ...ACTUALIZACION_PERIODICA,
     queryKey: ['indicadores', grupo, desde, hasta, enviados],
-    refetchOnWindowFocus: true,
-    refetchInterval: INTERVALO_ACTUALIZACION_MS,
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const ruta = grupo === 'adultos' ? '/indicadores/adultos' : '/indicadores'
@@ -194,6 +190,7 @@ function useIndicadores(grupo: GrupoActivo, desde: string, hasta: string, filtro
         por_municipio: Conteo
         por_diagnostico: ConteoMultiple
         por_procedimiento: { procedimiento: string; total_cirugias: number }[]
+        procedimiento_por_mes?: ProcedimientosPorMes
         por_edad_procedimiento: { edades: string[]; filas: { procedimiento: string; total: number; por_edad: Record<string, number> }[] }
         por_rachs?: ({ rachs: string } & ConteoRiesgo)[]
         por_euroscore?: ({ categoria: string } & ConteoRiesgo)[]
@@ -241,6 +238,7 @@ function useIndicadores(grupo: GrupoActivo, desde: string, hasta: string, filtro
         porMunicipio: aDatos(r.por_municipio),
         porDiagnostico: aMultiple(r.por_diagnostico),
         porProcedimiento: r.por_procedimiento.map((d) => ({ etiqueta: d.procedimiento, valor: d.total_cirugias })),
+        procedimientosPorMes: r.procedimiento_por_mes,
         edadPorProcedimiento: {
           columnas: r.por_edad_procedimiento.edades,
           filas: r.por_edad_procedimiento.filas.map((f) => ({ etiqueta: f.procedimiento, total: f.total, valores: f.por_edad })),
@@ -268,15 +266,14 @@ function useIndicadores(grupo: GrupoActivo, desde: string, hasta: string, filtro
   })
 }
 
-/** Filas de la matriz de resumen: un paciente por fila, con los mismos filtros y la misma
+/** Filas de la matriz de resumen: una cirugía por fila, con los mismos filtros y la misma
  * actualización automática que el resto del tablero. Solo se pide con la pestaña abierta. */
 function usePacientesMatriz(grupo: GrupoActivo, desde: string, hasta: string, filtros: Filtro[], activo: boolean) {
   const enviados = filtros.map(({ campo, valor }) => ({ campo, valor }))
   return useQuery({
+    ...ACTUALIZACION_PERIODICA,
     queryKey: ['indicadores-pacientes', grupo, desde, hasta, enviados],
     enabled: activo,
-    refetchOnWindowFocus: true,
-    refetchInterval: INTERVALO_ACTUALIZACION_MS,
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const ruta = grupo === 'adultos' ? '/indicadores/adultos/pacientes' : '/indicadores/pacientes'
@@ -378,7 +375,13 @@ function useVista(): [Vista, (vista: Vista) => void] {
   const vista = PESTANAS.find((p) => p.clave === params.get('vista'))?.clave ?? 'resumen'
   // replace: cambiar de pestaña no deja una entrada por cada clic en el historial del navegador.
   // También cierra el detalle de un indicador, si estaba abierto.
-  return [vista, (nueva) => setParams({ vista: nueva }, { replace: true })]
+  return [vista, (nueva) => {
+    const siguientes = new URLSearchParams(params)
+    siguientes.set('vista', nueva)
+    siguientes.delete('detalle')
+    siguientes.delete('mes')
+    setParams(siguientes, { replace: true })
+  }]
 }
 
 /** El detalle de un indicador abierto (?detalle=mortalidad&mes=2026-05), en la URL como la pestaña:
@@ -387,14 +390,25 @@ function useDetalleIndicador(vista: Vista) {
   const [params, setParams] = useSearchParams()
   const detalle = params.get('detalle')
   const mes = params.get('mes')
+
+  function cambiarDetalle(indicador?: IndicadorClave, mesElegido?: string) {
+    const siguientes = new URLSearchParams(params)
+    siguientes.set('vista', vista)
+    if (indicador) siguientes.set('detalle', indicador)
+    else siguientes.delete('detalle')
+    if (mesElegido) siguientes.set('mes', mesElegido)
+    else siguientes.delete('mes')
+    setParams(siguientes, { replace: !indicador })
+  }
+
   return {
     indicador: esIndicadorClave(detalle) ? detalle : null,
-    mes: mes && /^d{4}-(0[1-9]|1[0-2])$/.test(mes) ? mes : null,
+    mes: mes && /^\d{4}-(0[1-9]|1[0-2])$/.test(mes) ? mes : null,
     abrir: (indicador: IndicadorClave, mesElegido?: string) => {
-      setParams({ vista, detalle: indicador, ...(mesElegido ? { mes: mesElegido } : {}) })
+      cambiarDetalle(indicador, mesElegido)
       window.scrollTo({ top: 0 })
     },
-    cerrar: () => setParams({ vista }, { replace: true }),
+    cerrar: () => cambiarDetalle(),
   }
 }
 
@@ -441,8 +455,8 @@ const INDICADORES_CLAVE: {
   },
 ]
 
-/** Base de una tasa, bajo la cifra: "9 de 71 pacientes". */
-const deTotal = (casos: number, total: number) => `${casos} de ${total} ${total === 1 ? 'paciente' : 'pacientes'}`
+/** Base de una tasa, bajo la cifra: "9 de 71 cirugías". */
+const deTotal = (casos: number, total: number) => `${casos} de ${total} ${total === 1 ? 'cirugía' : 'cirugías'}`
 
 /** Cuántos casos tiene cada indicador en el resumen del periodo. */
 const CASOS_DEL_RESUMEN = {
@@ -493,29 +507,82 @@ function Mediana({ valor, unidad, decimales = 1 }: { valor: number | null | unde
   )
 }
 
-type Preset = '30' | 'anio' | 'todo' | 'personalizado'
+type Preset = '30' | '12meses' | 'anio' | 'todo' | 'personalizado'
+type Periodo = { desde: string; hasta: string; preset: Preset }
+const INICIO_HISTORICO = '2000-01-01'
+const FECHA_BOGOTA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+function hoyEnBogota() {
+  const fecha = FECHA_BOGOTA.formatToParts(new Date())
+  return ['year', 'month', 'day'].map((parte) => fecha.find(({ type }) => type === parte)?.value).join('-')
+}
+
+function periodoAutomatico(preset: Exclude<Preset, 'personalizado'>, hasta: string): Periodo {
+  if (preset === 'todo') return { desde: INICIO_HISTORICO, hasta, preset }
+  if (preset === 'anio') return { desde: `${hasta.slice(0, 4)}-01-01`, hasta, preset }
+  const inicio = new Date(`${hasta}T00:00:00Z`)
+  if (preset === '30') inicio.setUTCDate(inicio.getUTCDate() - 29)
+  else inicio.setUTCFullYear(inicio.getUTCFullYear() - 1)
+  return { desde: inicio.toISOString().slice(0, 10), hasta, preset }
+}
 
 export function IndicadoresPage() {
   const { grupo } = useGrupoActivo()
-  const [desde, setDesde] = useState(haceMeses(12))
-  const [hasta, setHasta] = useState(hoyIso())
-  const [preset, setPreset] = useState<Preset>('personalizado')
+  const [hoy, setHoy] = useState(hoyEnBogota)
+  const [periodos, setPeriodos] = useState<Record<GrupoActivo, Periodo>>(() => ({
+    adultos: periodoAutomatico('todo', hoy),
+    pediatricos: periodoAutomatico('12meses', hoy),
+  }))
+  const elegido = periodos[grupo]
+  const { desde, hasta, preset } = elegido.preset === 'personalizado' ? elegido : periodoAutomatico(elegido.preset, hoy)
   const [vista, setVista] = useVista()
   const detalle = useDetalleIndicador(vista)
   // Cada grupo guarda sus propios filtros: sus categorías no son las mismas (RACHS-1 / EuroSCORE,
   // rangos de peso de niños / adultos), así que al cambiar de grupo no se arrastran.
   const [filtrosPorGrupo, setFiltrosPorGrupo] = useState<Record<GrupoActivo, Filtro[]>>({ pediatricos: [], adultos: [] })
   const filtros = filtrosPorGrupo[grupo]
-  const { data, isLoading, error, dataUpdatedAt, isPlaceholderData } = useIndicadores(grupo, desde, hasta, filtros)
+  const { data, isLoading, isFetching, error, dataUpdatedAt, isPlaceholderData, refetch } = useIndicadores(grupo, desde, hasta, filtros)
   const { data: opcionesSexo } = useOpciones('SEXO')
   const matriz = usePacientesMatriz(grupo, desde, hasta, filtros, vista === 'matriz')
+  const actualizando = isFetching || (vista === 'matriz' && matriz.isFetching)
+  const ultimaActualizacion = vista === 'matriz' ? matriz.dataUpdatedAt : dataUpdatedAt
 
-  function aplicarPreset(valor: Preset) {
-    setPreset(valor)
-    setHasta(hoyIso())
-    if (valor === '30') setDesde(haceMeses(1))
-    else if (valor === 'anio') setDesde(inicioDeAnio())
-    else if (valor === 'todo') setDesde('2000-01-01')
+  useEffect(() => {
+    const revisarFecha = () => setHoy(hoyEnBogota())
+    const intervalo = window.setInterval(revisarFecha, ACTUALIZACION_PERIODICA.refetchInterval)
+    window.addEventListener('focus', revisarFecha)
+    document.addEventListener('visibilitychange', revisarFecha)
+    return () => {
+      window.clearInterval(intervalo)
+      window.removeEventListener('focus', revisarFecha)
+      document.removeEventListener('visibilitychange', revisarFecha)
+    }
+  }, [])
+
+  function cambiarPeriodo(cambios: Partial<Periodo>) {
+    setPeriodos((actual) => ({ ...actual, [grupo]: { desde, hasta, preset, ...cambios } }))
+  }
+
+  function aplicarPreset(valor: Exclude<Preset, 'personalizado'>) {
+    const fecha = hoyEnBogota()
+    setHoy(fecha)
+    cambiarPeriodo(periodoAutomatico(valor, fecha))
+    if (valor === 'todo') {
+      if (preset === 'todo' && fecha === hoy && filtros.length === 0) volverAConsultar()
+      else cambiarFiltros([])
+    }
+  }
+
+  function volverAConsultar() {
+    void refetch()
+    if (vista === 'matriz') void matriz.refetch()
+  }
+
+  function actualizarIndicadores() {
+    const fecha = hoyEnBogota()
+    setHoy(fecha)
+    if (preset !== 'personalizado' && fecha !== hoy) return
+    volverAConsultar()
   }
 
   const cambiarFiltros = (nuevos: Filtro[]) => setFiltrosPorGrupo((actual) => ({ ...actual, [grupo]: nuevos }))
@@ -606,11 +673,18 @@ export function IndicadoresPage() {
       <Tarjeta className="mb-6">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
           <h2 className="text-sm font-semibold text-slate-800">Periodo de cirugía</h2>
-          {data && (
-            <p className="text-xs text-slate-500" title="Las gráficas se actualizan solas cada minuto.">
-              Actualizado a las{' '}
-              {new Date(dataUpdatedAt).toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}
-            </p>
+          {!detalle.indicador && (
+            <div className="flex flex-wrap items-center gap-2">
+              {ultimaActualizacion > 0 && (
+                <p className="text-xs text-slate-500" title="Los datos se actualizan cada minuto.">
+                  Actualizado a las{' '}
+                  {new Date(ultimaActualizacion).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' })}
+                </p>
+              )}
+              <button type="button" className={claseBotonSecundarioCompacto} onClick={actualizarIndicadores} disabled={actualizando}>
+                {actualizando ? 'Actualizando…' : 'Actualizar'}
+              </button>
+            </div>
           )}
         </div>
         <div className="flex flex-wrap items-end gap-4 p-4 pt-3">
@@ -620,10 +694,19 @@ export function IndicadoresPage() {
               <button type="button" onClick={() => aplicarPreset('30')} aria-pressed={preset === '30'} className={clasePreset(preset === '30')}>
                 Últimos 30 días
               </button>
+              <button type="button" onClick={() => aplicarPreset('12meses')} aria-pressed={preset === '12meses'} className={clasePreset(preset === '12meses')}>
+                Últimos 12 meses
+              </button>
               <button type="button" onClick={() => aplicarPreset('anio')} aria-pressed={preset === 'anio'} className={clasePreset(preset === 'anio')}>
                 Este año
               </button>
-              <button type="button" onClick={() => aplicarPreset('todo')} aria-pressed={preset === 'todo'} className={clasePreset(preset === 'todo')}>
+              <button
+                type="button"
+                onClick={() => aplicarPreset('todo')}
+                aria-pressed={preset === 'todo' && filtros.length === 0}
+                className={clasePreset(preset === 'todo' && filtros.length === 0)}
+                title="Mostrar todas las cirugías del grupo y quitar los filtros"
+              >
                 Todo
               </button>
             </div>
@@ -634,7 +717,7 @@ export function IndicadoresPage() {
               <input
                 type="date"
                 value={desde}
-                onChange={(e) => { setDesde(e.target.value); setPreset('personalizado') }}
+                onChange={(e) => cambiarPeriodo({ desde: e.target.value, preset: 'personalizado' })}
                 className={claseInput}
               />
             </label>
@@ -643,7 +726,7 @@ export function IndicadoresPage() {
               <input
                 type="date"
                 value={hasta}
-                onChange={(e) => { setHasta(e.target.value); setPreset('personalizado') }}
+                onChange={(e) => cambiarPeriodo({ hasta: e.target.value, preset: 'personalizado' })}
                 className={claseInput}
               />
             </label>
@@ -723,6 +806,8 @@ export function IndicadoresPage() {
                     valor={String(data.resumen.total_cirugias)}
                     detalle="En el periodo elegido"
                     icono={<IconoCorazon className="h-4 w-4" />}
+                    onClick={() => setVista('matriz')}
+                    accion="Ver matriz de resumen"
                   />
                 </div>
                 <TarjetasIndicadores resumen={data.resumen} onAbrir={(indicador) => detalle.abrir(indicador)} />
@@ -930,6 +1015,20 @@ export function IndicadoresPage() {
               Sí/No van en donas; los tiempos, en histogramas con su mediana. */}
           {vista === 'cirugia' && (
             <div className="space-y-4">
+              <Tarjeta titulo="Tipos de cirugía por mes" descripcion="Número de cirugías por tipo, agrupadas según su fecha de realización.">
+                <GraficoCirugiasPorMes
+                  key={grupo}
+                  datos={data.procedimientosPorMes}
+                  meses={mesesDeProcedimientos(
+                    data.procedimientosPorMes?.meses ?? [],
+                    preset === 'todo' || filtros.some((f) => f.campo === 'mes' || f.campo === 'anio')
+                      ? undefined
+                      : [desde, hasta],
+                  )}
+                  adultos={grupo === 'adultos'}
+                />
+              </Tarjeta>
+
               <Tarjeta titulo="Procedimiento quirúrgico realizado" descripcion="Cuántas veces se realizó cada procedimiento.">
                 <GraficoBarras datos={data.porProcedimiento} {...interaccion('procedimiento')} />
               </Tarjeta>
@@ -1019,8 +1118,10 @@ export function IndicadoresPage() {
 
           {vista === 'matriz' && (
             <MatrizResumen
+              key={grupo}
               pacientes={matriz.data}
               cargando={matriz.isLoading}
+              errorCarga={matriz.isError}
               grupo={grupo === 'adultos' ? 'Pacientes adultos' : 'Pacientes pediátricos'}
               claveGrupo={grupo}
               desde={desde}

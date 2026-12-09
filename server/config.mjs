@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { readFileSync } from 'node:fs'
+import { esUsuarioNumerico } from './validar.mjs'
 
 function secreto(nombre) {
   const archivo = process.env[`${nombre}_FILE`]
@@ -41,16 +42,29 @@ const redAislada = dbHost === 'mysql' && process.env.DB_ISOLATED_NETWORK === 'tr
 if (produccion && !['127.0.0.1', 'localhost'].includes(dbHost) && !redAislada && !ssl) {
   throw new Error('Una base de datos remota en producción requiere DB_TLS=true y un certificado válido.')
 }
+const host = process.env.HOST || '127.0.0.1'
+const trustProxy = entero('TRUST_PROXY', 0, 0, 5)
+const httpsLocal = process.env.LOCAL_HTTPS === 'true'
+const autenticadorRequerido = process.env.AUTHENTICATOR_ENABLED !== 'false'
+const localPasswordLogin = autenticadorRequerido && process.env.LOCAL_PASSWORD_LOGIN === 'true' && process.platform === 'win32'
+  && process.env.NODE_ENV === 'development' && host === '127.0.0.1' && trustProxy === 0 && httpsLocal
+  && !origenPublico && ['127.0.0.1', 'localhost'].includes(dbHost)
+const usuarioInicial = process.env.INITIAL_ADMIN_USERNAME?.trim()
+if (usuarioInicial && !esUsuarioNumerico(usuarioInicial)) {
+  throw new Error('INITIAL_ADMIN_USERNAME debe tener entre 1 y 50 dígitos.')
+}
 
 export const config = {
   puerto: entero('PORT', 3001, 1, 65535),
-  host: process.env.HOST || '127.0.0.1',
-  trustProxy: entero('TRUST_PROXY', 0, 0, 5),
+  host,
+  trustProxy,
   produccion,
   origenPublico,
   limiteLoginIp: entero('LOGIN_IP_LIMIT', 30, 10, 120),
-  httpsLocal: process.env.LOCAL_HTTPS === 'true',
-  tls: process.env.LOCAL_HTTPS === 'true' ? {
+  httpsLocal,
+  autenticadorRequerido,
+  localPasswordLogin,
+  tls: httpsLocal ? {
     pfx: readFileSync(requerida('LOCAL_TLS_PFX_FILE')),
     passphrase: requerida('LOCAL_TLS_PFX_PASSWORD'),
     minVersion: 'TLSv1.2',
@@ -68,7 +82,7 @@ export const config = {
   minutosSesion: entero('SESSION_MINUTES', 15, 1, 60),
   horasSesionMaximas: entero('SESSION_MAX_HOURS', 12, 1, 24),
   admin: {
-    email: process.env.INITIAL_ADMIN_EMAIL,
+    email: usuarioInicial || process.env.INITIAL_ADMIN_EMAIL,
     password: secreto('INITIAL_ADMIN_PASSWORD'),
     nombre: process.env.INITIAL_ADMIN_NAME || 'Administrador',
   },

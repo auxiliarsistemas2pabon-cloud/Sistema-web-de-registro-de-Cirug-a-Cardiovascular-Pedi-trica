@@ -2,6 +2,10 @@ import { validacion } from './errores.mjs'
 
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/
 
+export function esUsuarioNumerico(valor) {
+  return typeof valor === 'string' && /^[0-9]{1,50}$/.test(valor)
+}
+
 export function esFechaIso(valor) {
   if (typeof valor !== 'string') return false
   const m = valor.match(ISO)

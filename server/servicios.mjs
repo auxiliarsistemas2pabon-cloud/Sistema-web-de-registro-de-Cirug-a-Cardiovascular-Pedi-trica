@@ -6,9 +6,11 @@ import { Validador, diasEntre } from './validar.mjs'
 
 const BOOLEANOS = {
   pacientes: ['sin_telefono', 'eliminado'],
+  postoperatorio: ['traslado_intermedio_no_aplica'],
   seguimientos: ['no_aplica'],
   cirugias_procedimientos: ['numero_implante_no_aplica'],
   pacientes_adultos: ['eliminado'],
+  postoperatorio_adultos: ['traslado_intermedio_no_aplica'],
   cirugias_adultos_procedimientos: ['numero_implante_no_aplica'],
   seguimientos_adultos: ['no_aplica'],
 }
@@ -302,8 +304,9 @@ export async function actualizarPaciente(conexion, usuario, id, cuerpo) {
 }
 
 export async function marcarEliminado(conexion, usuario, id, eliminado) {
-  const paciente = await una(conexion, 'SELECT * FROM pacientes WHERE id = ?', [id])
+  const paciente = await una(conexion, 'SELECT eliminado FROM pacientes WHERE id = ? FOR UPDATE', [id])
   if (!paciente) throw noEncontrado('No se encontró el paciente.')
+  if (Boolean(paciente.eliminado) === eliminado) return id
   await actualizar(conexion, usuario, 'pacientes', id, {
     eliminado,
     eliminado_en: eliminado ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null,
@@ -508,6 +511,21 @@ export async function obtenerPostoperatorio(conexion, pacienteId) {
   return { ...filaApi('postoperatorio', fila), complicacion_pop_ids: complicaciones.ids, complicacion_pop_especificaciones: complicaciones.especificaciones }
 }
 
+export function leerTrasladoIntermedio(v) {
+  const fecha = v.fecha('fecha_traslado_intermedio')
+  const noAplica = v.booleano('traslado_intermedio_no_aplica', null)
+  if (fecha && noAplica) v.error('traslado_intermedio_no_aplica', 'Desmarque N/A para registrar una fecha de traslado a intermedio.')
+  // Una edición anterior solo cambia la marca si trae una fecha real.
+  return {
+    fecha_traslado_intermedio: fecha,
+    ...((fecha || noAplica !== null) && { traslado_intermedio_no_aplica: noAplica ?? false }),
+  }
+}
+
+export function trasladoIntermedioNoAplica(valor) {
+  return ['na', 'noaplica'].includes(String(valor ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''))
+}
+
 /** Condición de salida = Muerte => Módulo 5 "no aplica"; si se corrige, vuelve a pendiente. */
 async function sincronizarSeguimiento(conexion, usuario, pacienteId, condicionSalidaId) {
   const esMuerte = (await codigoDe(conexion, condicionSalidaId)) === 'MUERTE'
@@ -525,7 +543,7 @@ export async function guardarPostoperatorio(conexion, usuario, pacienteId, cuerp
   const datos = {
     unidad_pop_id: v.id('unidad_pop_id'),
     horas_ventilacion_mecanica: v.entero('horas_ventilacion_mecanica', { min: 0 }),
-    fecha_traslado_intermedio: v.fecha('fecha_traslado_intermedio'),
+    ...leerTrasladoIntermedio(v),
     fecha_salida: v.fecha('fecha_salida'),
     condicion_salida_id: v.id('condicion_salida_id'),
     condicion_salida_otro: v.texto('condicion_salida_otro'),

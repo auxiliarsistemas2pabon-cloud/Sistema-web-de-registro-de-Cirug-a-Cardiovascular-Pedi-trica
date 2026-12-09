@@ -13,6 +13,7 @@ const accion = process.argv.find((v) => v.startsWith('--accion='))?.slice(9)
 if (!/^[a-f0-9-]{36}$/.test(id ?? '') || !['mfa', 'clave'].includes(accion) || !process.argv.includes('--identidad-verificada')) {
   throw new Error('Uso: node server/recuperar-cuenta.mjs --id=UUID --accion=mfa|clave --identidad-verificada. Verifique presencialmente la identidad antes de ejecutar.')
 }
+if (accion === 'mfa' && !config.autenticadorRequerido) throw new Error('El autenticador está desactivado. Use la recuperación de contraseña si corresponde.')
 const password = process.env.MIGRATION_DB_PASSWORD_FILE ? readFileSync(process.env.MIGRATION_DB_PASSWORD_FILE, 'utf8').trim() : process.env.MIGRATION_DB_PASSWORD
 if (!password || !process.env.MIGRATION_DB_USER || process.env.MIGRATION_DB_USER === config.db.user) throw new Error('Se requiere la cuenta separada de mantenimiento.')
 const conexion = await mysql.createConnection({ ...config.db, user: process.env.MIGRATION_DB_USER, password })

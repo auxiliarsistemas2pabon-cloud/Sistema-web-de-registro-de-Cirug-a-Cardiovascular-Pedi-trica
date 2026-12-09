@@ -5,6 +5,7 @@ import { useAuth } from '../../auth/AuthProvider'
 import { Campo, CampoCalculado, claseInput } from '../../components/Campo'
 import { CampoOpciones } from '../../components/CampoOpciones'
 import { PieFormulario, SeccionFormulario } from '../../components/FormularioModulo'
+import { OpcionTrasladoNoAplica } from '../../components/OpcionTrasladoNoAplica'
 import { SelectOpciones } from '../../components/SelectOpciones'
 import { SeleccionMultiple } from '../../components/SeleccionMultiple'
 import { calcularEstadoModulo4 } from '../../lib/completitud'
@@ -20,6 +21,7 @@ interface PostoperatorioDetalle {
   complicacion_pop_ids: string[]
   complicacion_pop_especificaciones: Record<string, string>
   fecha_traslado_intermedio: string | null
+  traslado_intermedio_no_aplica: boolean
   fecha_salida: string | null
   condicion_salida_id: string | null
   condicion_salida_otro: string | null
@@ -31,6 +33,7 @@ interface Valores {
   complicacion_pop_ids: string[]
   complicacion_pop_especificaciones: Record<string, string>
   fecha_traslado_intermedio: string
+  traslado_intermedio_no_aplica: boolean
   fecha_salida: string
   condicion_salida_id: string
   condicion_salida_otro: string
@@ -61,6 +64,7 @@ function valoresIniciales(po: PostoperatorioDetalle | null, sugerirCero: boolean
     complicacion_pop_ids: po?.complicacion_pop_ids ?? [],
     complicacion_pop_especificaciones: po?.complicacion_pop_especificaciones ?? {},
     fecha_traslado_intermedio: po?.fecha_traslado_intermedio ?? '',
+    traslado_intermedio_no_aplica: po?.traslado_intermedio_no_aplica ?? false,
     fecha_salida: po?.fecha_salida ?? '',
     condicion_salida_id: po?.condicion_salida_id ?? '',
     condicion_salida_otro: po?.condicion_salida_otro ?? '',
@@ -91,8 +95,10 @@ export function Modulo4Form({ pacienteId }: { pacienteId: string }) {
 
   const complicacionPopIds = watch('complicacion_pop_ids')
   const complicacionPopEspecificaciones = watch('complicacion_pop_especificaciones')
+  const fechaTraslado = watch('fecha_traslado_intermedio')
+  const trasladoNoAplica = watch('traslado_intermedio_no_aplica')
   // Se recalculan mientras se escriben las fechas (pedido del 23-oct), con la misma cuenta del servidor.
-  const dias = diasEstancia({ fechaCirugia: data?.fechaCirugia ?? null, fechaTraslado: watch('fecha_traslado_intermedio'), fechaSalida: watch('fecha_salida') })
+  const dias = diasEstancia({ fechaCirugia: data?.fechaCirugia ?? null, fechaTraslado, fechaSalida: watch('fecha_salida') })
   const sinCirugia = data?.fechaCirugia ? undefined : 'Registre la fecha de cirugía en el Módulo 3'
 
   if (isLoading) return <Cargando />
@@ -143,6 +149,7 @@ export function Modulo4Form({ pacienteId }: { pacienteId: string }) {
         complicacion_pop_ids: valores.complicacion_pop_ids,
         complicacion_pop_especificaciones: especificacionesElegidas(valores.complicacion_pop_ids, valores.complicacion_pop_especificaciones),
         fecha_traslado_intermedio: valores.fecha_traslado_intermedio || null,
+        traslado_intermedio_no_aplica: valores.traslado_intermedio_no_aplica,
         fecha_salida: valores.fecha_salida || null,
         condicion_salida_id: valores.condicion_salida_id || null,
         condicion_salida_otro: condicionEsOtro ? valores.condicion_salida_otro.trim() || null : null,
@@ -194,9 +201,15 @@ export function Modulo4Form({ pacienteId }: { pacienteId: string }) {
 
           <SeccionFormulario titulo="Estancia en UCI">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Campo etiqueta="Fecha de traslado a intermedio">
-                <input type="date" min={data?.fechaCirugia ?? undefined} {...register('fecha_traslado_intermedio')} className={claseInput} />
-              </Campo>
+              <div>
+                <Campo etiqueta="Fecha de traslado a intermedio">
+                  {trasladoNoAplica
+                    ? <input key="no-aplica" type="text" value="N/A" readOnly className={claseInput} />
+                    : <input key="fecha" type="date" min={data?.fechaCirugia ?? undefined} {...register('fecha_traslado_intermedio')} className={claseInput} />}
+                </Campo>
+                <OpcionTrasladoNoAplica marcado={trasladoNoAplica} deshabilitado={Boolean(fechaTraslado)}
+                  onCambiar={(marcado) => setValue('traslado_intermedio_no_aplica', marcado, { shouldDirty: true })} />
+              </div>
               <CampoCalculado
                 etiqueta="Días de estancia en UCI"
                 valor={textoDias(dias.uci)}

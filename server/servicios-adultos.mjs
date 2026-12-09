@@ -7,7 +7,7 @@ import { ErrorApi, noEncontrado, reglaNegocio } from './errores.mjs'
 import { Validador, diasEntre } from './validar.mjs'
 import {
   actualizar, codigoDe, especificacionDe, filaApi, idPorCodigo, insertar, leerDiagnosticosAdicionales,
-  leerDiagnosticosAdicionalesGuardados, leerProcedimientos, leerProcedimientosGuardados, leerSeleccion, normalizarDatosPaciente,
+  leerDiagnosticosAdicionalesGuardados, leerProcedimientos, leerProcedimientosGuardados, leerSeleccion, leerTrasladoIntermedio, normalizarDatosPaciente,
   normalizarDiagnosticos, normalizarProcedimientos, normalizarReingresoYHerida, sincronizarDiagnosticosAdicionales,
   sincronizarProcedimientos, sincronizarSeleccion,
 } from './servicios.mjs'
@@ -52,7 +52,7 @@ function leerPacienteAdulto(cuerpo) {
     sexo_otro: v.texto('sexo_otro'),
     fecha_nacimiento: v.fecha('fecha_nacimiento', { obligatoria: true }),
     peso_kg: v.decimal('peso_kg', { min: 30, max: 300 }),
-    talla_cm: v.entero('talla_cm', { min: 120, max: 230 }),
+    talla_cm: v.entero('talla_cm', { min: 90, max: 300 }),
     procedencia_id: v.id('procedencia_id'),
     procedencia_otro: v.texto('procedencia_otro'),
     municipio_narino_id: v.id('municipio_narino_id'),
@@ -125,8 +125,9 @@ export async function actualizarPacienteAdulto(conexion, usuario, id, cuerpo) {
 }
 
 export async function marcarEliminadoAdulto(conexion, usuario, id, eliminado) {
-  const paciente = await una(conexion, 'SELECT * FROM pacientes_adultos WHERE id = ?', [id])
+  const paciente = await una(conexion, 'SELECT eliminado FROM pacientes_adultos WHERE id = ? FOR UPDATE', [id])
   if (!paciente) throw noEncontrado('No se encontró el paciente.')
+  if (Boolean(paciente.eliminado) === eliminado) return id
   await actualizar(conexion, usuario, 'pacientes_adultos', id, {
     eliminado,
     eliminado_en: eliminado ? new Date().toISOString().slice(0, 19).replace('T', ' ') : null,
@@ -302,7 +303,7 @@ export async function guardarPostoperatorioAdulto(conexion, usuario, episodioId,
     horas_ventilacion_mecanica: v.entero('horas_ventilacion_mecanica', { min: 0 }),
     // Los días de UCI y de hospitalización ya no se escriben: se calculan de estas fechas y la de
     // cirugía (sqlDiasUci / sqlDiasHospitalizacion en servicios.mjs).
-    fecha_traslado_intermedio: v.fecha('fecha_traslado_intermedio'),
+    ...leerTrasladoIntermedio(v),
     fecha_salida: v.fecha('fecha_salida'),
     condicion_salida_id: v.id('condicion_salida_id'),
     condicion_salida_otro: v.texto('condicion_salida_otro'),

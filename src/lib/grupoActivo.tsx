@@ -1,33 +1,40 @@
 import { createContext, use, useEffect, useState, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
+import { matchPath, useLocation } from 'react-router-dom'
 
 export type GrupoActivo = 'pediatricos' | 'adultos'
 
 interface GrupoActivoState {
   grupo: GrupoActivo
+  grupoIndicadores: GrupoActivo
   setGrupo: (grupo: GrupoActivo) => void
 }
 
 const GrupoActivoContext = createContext<GrupoActivoState | null>(null)
 
-/**
- * Pediátricos/Adultos como un contexto global de la aplicación, no una preferencia de cada
- * página: entrar a /adultos (pestaña "Adultos" del menú, o cualquier enlace a una ficha de
- * adulto) dice "ahora estoy viendo adultos", y Alertas, Indicadores y Exportar datos abren
- * mostrando ese grupo por defecto hasta que se visite la otra sección. Se deriva de la URL (no de
- * un clic puntual) para que también funcione con "atrás/adelante" del navegador o un enlace
- * directo, no solo con un clic en la pestaña del menú.
- */
+/** Conserva el grupo al navegar entre fichas, alertas, indicadores y exportación.
+ * Un enlace de Indicadores puede elegir el grupo. Sin grupo previo abre Adultos. */
 export function GrupoActivoProvider({ children }: { children: ReactNode }) {
-  const location = useLocation()
-  const [grupo, setGrupo] = useState<GrupoActivo>('pediatricos')
+  const { pathname, search } = useLocation()
+  const [ultimoGrupo, setGrupo] = useState<GrupoActivo | null>(null)
+  let grupoEnRuta: GrupoActivo | null = null
+
+  if (matchPath('/adultos/*', pathname)) grupoEnRuta = 'adultos'
+  else if (matchPath('/pacientes/*', pathname)) grupoEnRuta = 'pediatricos'
+  else if (matchPath('/indicadores', pathname)) {
+    const grupoDelEnlace = new URLSearchParams(search).get('grupo')
+    grupoEnRuta = grupoDelEnlace === 'adultos' || grupoDelEnlace === 'pediatricos'
+      ? grupoDelEnlace
+      : ultimoGrupo ?? 'adultos'
+  }
 
   useEffect(() => {
-    if (location.pathname.startsWith('/adultos')) setGrupo('adultos')
-    else if (location.pathname.startsWith('/pacientes')) setGrupo('pediatricos')
-  }, [location.pathname])
+    if (grupoEnRuta) setGrupo(grupoEnRuta)
+  }, [grupoEnRuta])
 
-  return <GrupoActivoContext.Provider value={{ grupo, setGrupo }}>{children}</GrupoActivoContext.Provider>
+  const seleccionado = grupoEnRuta ?? ultimoGrupo
+  const grupo = seleccionado ?? 'pediatricos'
+  const grupoIndicadores = seleccionado ?? 'adultos'
+  return <GrupoActivoContext.Provider value={{ grupo, grupoIndicadores, setGrupo }}>{children}</GrupoActivoContext.Provider>
 }
 
 export function useGrupoActivo() {

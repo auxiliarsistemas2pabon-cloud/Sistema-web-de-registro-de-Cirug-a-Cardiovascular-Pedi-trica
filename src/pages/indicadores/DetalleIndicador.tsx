@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { usePermisos } from '../../auth/permisos'
-import { useState } from 'react'
 import { claseBotonSecundarioCompacto } from '../../components/Campo'
+import { useExportacionProtegida } from '../../components/ConfirmarExportacion'
 import { Cargando, EstadoVacio, MensajeError } from '../../components/Estados'
 import { IconoBajar, IconoChevronIzquierda, IconoPacientes } from '../../components/iconos'
 import { Tarjeta } from '../../components/Tarjeta'
@@ -9,7 +9,6 @@ import { api } from '../../lib/api'
 import { descargarMatrizExcel, type FilaExportacion } from '../../lib/excelMatriz'
 import { formatearFecha } from '../../lib/fechas'
 import type { GrupoActivo } from '../../lib/grupoActivo'
-import { ENCABEZADOS_EXPORTACION, ENCABEZADOS_EXPORTACION_ADULTOS } from '../../lib/importacion'
 import { EnlaceFicha, FichaDetalle, type Detalle } from './DetallePaciente'
 import { NOMBRE_CAMPO, type Filtro } from './filtros'
 import { INDICADORES_CON_DETALLE, nombreMes, type IndicadorClave } from './indicadoresClave'
@@ -59,8 +58,7 @@ export function DetalleIndicador({ grupo, desde, hasta, filtros, indicador, mes,
   const adultos = grupo === 'adultos'
   const ruta = adultos ? '/indicadores/adultos' : '/indicadores'
   const consulta = parametros({ desde, hasta, filtros, indicador, mes })
-  const [descargando, setDescargando] = useState(false)
-  const [errorDescarga, setErrorDescarga] = useState(false)
+  const { descargando, esperandoConfirmacion, errorDescarga, confirmarDescarga, solicitarDescarga } = useExportacionProtegida()
   const { data, isLoading, error, isPlaceholderData } = useQuery({
     queryKey: ['indicadores-casos', grupo, consulta],
     placeholderData: keepPreviousData,
@@ -73,23 +71,15 @@ export function DetalleIndicador({ grupo, desde, hasta, filtros, indicador, mes,
   const tasa = data && data.total ? Math.round((1000 * data.casos.length) / data.total) / 10 : 0
 
   async function descargar() {
-    setDescargando(true)
-    setErrorDescarga(false)
-    try {
-      const { filas } = await api.get<{ filas: FilaExportacion[] }>(`${ruta}/exportar?${consulta}`)
-      await descargarMatrizExcel({
-        titulo: `${textos.casos} · ${adultos ? 'Pacientes adultos' : 'Pacientes pediátricos'}`,
-        subtitulo: `Fecha de cirugía: ${periodo} · ${filas.length} de ${data?.total ?? filas.length} pacientes operados`,
-        condiciones,
-        columnas: adultos ? ENCABEZADOS_EXPORTACION_ADULTOS : ENCABEZADOS_EXPORTACION,
-        filas,
-        nombreArchivo: `${indicador.replace(/_/g, '-')}-${grupo}-${mes ?? `${desde}-a-${hasta}`}.xlsx`,
-      })
-    } catch {
-      setErrorDescarga(true)
-    } finally {
-      setDescargando(false)
-    }
+    const { filas } = await api.get<{ filas: FilaExportacion[] }>(`${ruta}/exportar?${consulta}`)
+    await descargarMatrizExcel({
+      titulo: `${textos.casos} · ${adultos ? 'Pacientes adultos' : 'Pacientes pediátricos'}`,
+      subtitulo: `Fecha de cirugía: ${periodo} · ${filas.length} de ${data?.total ?? filas.length} pacientes operados`,
+      condiciones,
+      grupo,
+      filas,
+      nombreArchivo: `${indicador.replace(/_/g, '-')}-${grupo}-${mes ?? `${desde}-a-${hasta}`}.xlsx`,
+    })
   }
 
   return (
@@ -102,7 +92,7 @@ export function DetalleIndicador({ grupo, desde, hasta, filtros, indicador, mes,
           Volver al tablero
         </button>
         {administrar && !!data?.casos.length && (
-          <button type="button" onClick={() => void descargar()} disabled={descargando} className={`${claseBotonSecundarioCompacto} ml-auto`}>
+          <button type="button" onClick={() => void solicitarDescarga(descargar)} disabled={descargando || esperandoConfirmacion} className={`${claseBotonSecundarioCompacto} ml-auto`}>
             <IconoBajar />
             {descargando ? 'Generando…' : 'Descargar Excel con todos los datos'}
           </button>
@@ -116,7 +106,8 @@ export function DetalleIndicador({ grupo, desde, hasta, filtros, indicador, mes,
       >
         {isLoading && <Cargando />}
         {error && <MensajeError>No se pudieron cargar los pacientes.</MensajeError>}
-        {errorDescarga && <p className="mb-3 text-sm text-red-700">No se pudo generar el archivo. Intente de nuevo.</p>}
+        {confirmarDescarga && <div className="mb-3">{confirmarDescarga}</div>}
+        {errorDescarga && <p role="alert" className="mb-3 text-sm text-red-700">{errorDescarga}</p>}
         {data && (
           <>
             <p className="text-sm text-slate-700">

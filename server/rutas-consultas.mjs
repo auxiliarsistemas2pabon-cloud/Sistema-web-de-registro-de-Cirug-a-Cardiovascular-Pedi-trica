@@ -271,14 +271,18 @@ function leerConsulta(req) {
   return { desde, hasta, filtros: leerFiltros(filtros), indicador, mes }
 }
 
+const porFechaCirugia = (a, b) => a.fecha_cirugia.localeCompare(b.fecha_cirugia)
+  || a.numero_paciente - b.numero_paciente
+  || (a.numero_episodio ?? 0) - (b.numero_episodio ?? 0)
+
 /** Los pacientes de una lista (no de un gráfico): con todos los filtros, del mes elegido y, si se pidió
- * un indicador, solo sus casos — en orden de fecha de cirugía. */
+ * un indicador, solo sus casos. */
 function seleccionarPacientes(filas, { filtros, indicador, mes }) {
   return filas
     .filter((f) => filtros.every((filtro) => cumple(f, filtro)))
     .filter((f) => !mes || f.etiquetas.mes === mes)
     .filter((f) => !indicador || INDICADORES[indicador](f))
-    .sort((a, b) => a.fecha_cirugia.localeCompare(b.fecha_cirugia) || a.numero_paciente - b.numero_paciente)
+    .sort(porFechaCirugia)
 }
 
 /** Etiqueta del rango donde cae un valor, con el mismo corte que distribucion() (o "Sin dato"). */
@@ -419,6 +423,18 @@ function multiplePorMes(filas, campo) {
     .map(([tipo, por_mes]) => ({ tipo, total: Object.values(por_mes).reduce((a, b) => a + b, 0), por_mes }))
     .sort((a, b) => esVacia(a.tipo) - esVacia(b.tipo) || b.total - a.total || a.tipo.localeCompare(b.tipo, 'es'))
   return { meses: Object.keys(cirugiasPorMes).sort(), cirugias_por_mes: cirugiasPorMes, filas: tipos }
+}
+
+function procedimientosPorMes(filas) {
+  const reemplazosValvularesPorMes = {}
+  for (const f of filas) {
+    // Una intervención puede llevar reemplazos de varias válvulas y cuenta una sola vez en el grupo.
+    if ([...f.multiples.procedimiento].some((tipo) => /^Reemplazo valvular(?:\s|$)/i.test(tipo))) {
+      const mes = f.etiquetas.mes
+      reemplazosValvularesPorMes[mes] = (reemplazosValvularesPorMes[mes] ?? 0) + 1
+    }
+  }
+  return { ...multiplePorMes(filas, 'procedimiento'), reemplazos_valvulares_por_mes: reemplazosValvularesPorMes }
 }
 
 /** Las opciones que significan "ninguno" en las listas de selección múltiple: no son un factor de
@@ -586,6 +602,7 @@ function calcularIndicadores({ filas, filtros, rangos, ordenEdad, formatearRiesg
     por_factor_riesgo: multiple('factor_riesgo'),
     por_procedimiento: conteoMultiple(filtradas('procedimiento'), 'procedimiento')
       .map(({ categoria, total_cirugias }) => ({ procedimiento: categoria, total_cirugias })),
+    procedimiento_por_mes: procedimientosPorMes(pacientes),
     // Cruza dos campos, así que ignora el filtro de los dos (como cada gráfico ignora el suyo).
     por_edad_procedimiento: edadPorProcedimiento(filtradas('procedimiento', 'edad'), ordenEdad),
     por_implante: multiple('implante'),
@@ -637,9 +654,9 @@ const formatearRiesgoPediatrico = (riesgo) => ({
 })
 
 /**
- * Matriz de resumen por paciente: una fila por paciente operado con sus variables, con todos los
+ * Matriz de resumen por paciente: una fila por cirugía con sus variables, con todos los
  * filtros aplicados (es una lista, no un gráfico: aquí no aplica el "ignorar su propio filtro"), en
- * orden de fecha de cirugía. Las etiquetas van para que un clic en un valor filtre el tablero.
+ * orden cronológico por fecha de cirugía. Las etiquetas permiten filtrar el tablero con un clic.
  */
 function listarPacientes(filas, filtros) {
   const campos = ['sexo', 'procedencia', 'peso', 'talla', 'superficie', 'dias_uci', 'horas_vm', 'estado_herida']
@@ -648,6 +665,7 @@ function listarPacientes(filas, filtros) {
       paciente_id: f.paciente_id,
       cirugia_id: f.cirugia_id,
       numero_paciente: f.numero_paciente,
+      numero_episodio: f.numero_episodio,
       // Documento del paciente: la matriz permite buscar por él.
       identificacion: f.identificacion,
       fecha_cirugia: f.fecha_cirugia,
@@ -756,7 +774,7 @@ const formatearRiesgoAdultos = (riesgo) => ({
 /** Pacientes adultos operados en el periodo, cada uno con sus etiquetas para filtrar. */
 async function cargarAdultos(desde, hasta) {
   const crudas = await todas(pool, `
-    SELECT p.id AS paciente_id, p.numero_paciente, p.identificacion, c.id AS cirugia_id, c.fecha_cirugia, c.tiempo_cec_min, c.tiempo_clamp_min,
+    SELECT p.id AS paciente_id, p.numero_paciente, ep.numero_episodio, p.identificacion, c.id AS cirugia_id, c.fecha_cirugia, c.tiempo_cec_min, c.tiempo_clamp_min,
       ${sqlDiasUci('c', 'po')} AS dias_uci, ${sqlDiasHospitalizacion('c', 'po')} AS dias_hosp,
       po.horas_ventilacion_mecanica AS horas_vm,
       (cs.codigo = 'MUERTE') AS muerte,
@@ -908,7 +926,7 @@ async function detallePaciente({ tablas, columnas, desdeCirugia, uniones, fechaP
       c.cierre_esternal_diferido, c.extubacion_quirofano,
       up.valor AS unidad_pop, po.horas_ventilacion_mecanica,
       ${listaConEspecificacion(tablas.complicacionesPop, 'postoperatorio_id', 'po.id', 'complicacion_id')} AS complicacion_pop,
-      po.fecha_traslado_intermedio, ${sqlDiasUci('c', 'po')} AS dias_uci,
+      po.fecha_traslado_intermedio, po.traslado_intermedio_no_aplica, ${sqlDiasUci('c', 'po')} AS dias_uci,
       po.fecha_salida, ${sqlDiasHospitalizacion('c', 'po')} AS dias_hospitalizacion,
       ${conEspecificacion('cs.valor', 'po.condicion_salida_otro')} AS condicion_salida, (cs.codigo = 'MUERTE') AS fallecido,
       (s.no_aplica = 1) AS seguimiento_no_aplica, s.fecha_control_cirugia, s.rehabilitacion_cardiaca,
@@ -958,6 +976,7 @@ async function detallePaciente({ tablas, columnas, desdeCirugia, uniones, fechaP
     sin_telefono: Boolean(ficha.sin_telefono),
     superficie_corporal: superficieCorporal(ficha.peso_kg),
     fallecido: Boolean(ficha.fallecido),
+    traslado_intermedio_no_aplica: Boolean(ficha.traslado_intermedio_no_aplica),
     seguimiento_no_aplica: Boolean(ficha.seguimiento_no_aplica),
     riesgos: riesgos.map((r) => r.valor),
     procedimientos,
@@ -1051,9 +1070,9 @@ const SQL_EXPORTACION = {
       ${listaConEspecificacion('cirugias_complicaciones_intraqx', 'cirugia_id', 'c.id', 'complicacion_id')} AS complicacion_intraqx,
       c.cierre_esternal_diferido, c.extubacion_quirofano, unidad_pop.valor AS unidad_pop, po.horas_ventilacion_mecanica,
       ${listaConEspecificacion('postoperatorio_complicaciones_pop', 'postoperatorio_id', 'po.id', 'complicacion_id')} AS complicacion_pop,
-      po.fecha_traslado_intermedio, ${sqlDiasUci('c', 'po')} AS dias_uci, po.fecha_salida, ${sqlDiasHospitalizacion('c', 'po')} AS dias_hospitalizacion,
+      po.fecha_traslado_intermedio, po.traslado_intermedio_no_aplica, ${sqlDiasUci('c', 'po')} AS dias_uci, po.fecha_salida, ${sqlDiasHospitalizacion('c', 'po')} AS dias_hospitalizacion,
       condicion_salida.valor AS condicion_salida, po.condicion_salida_otro,
-      s.fecha_control_cirugia, s.rehabilitacion_cardiaca, estado_herida.valor AS estado_herida, s.estado_herida_otro, s.fecha_llamada_15_dias,
+      s.no_aplica AS seguimiento_no_aplica, s.fecha_control_cirugia, s.rehabilitacion_cardiaca, estado_herida.valor AS estado_herida, s.estado_herida_otro, s.fecha_llamada_15_dias,
       s.persona_recibe_llamada, s.reingreso_30_dias, s.fecha_reingreso, causa_reingreso.valor AS causa_reingreso, s.causa_reingreso_otro, s.observaciones
     FROM pacientes p
     LEFT JOIN diagnosticos d ON d.paciente_id = p.id
@@ -1086,9 +1105,9 @@ const SQL_EXPORTACION = {
       ${listaConEspecificacion('cirugias_adultos_complicaciones_intraqx', 'cirugia_id', 'c.id', 'complicacion_id')} AS complicacion_intraqx,
       c.cierre_esternal_diferido, c.extubacion_quirofano, unidad_pop.valor AS unidad_pop, po.horas_ventilacion_mecanica,
       ${listaConEspecificacion('postoperatorio_adultos_complicaciones_pop', 'postoperatorio_id', 'po.id', 'complicacion_id')} AS complicacion_pop,
-      po.fecha_traslado_intermedio, ${sqlDiasUci('c', 'po')} AS dias_uci, po.fecha_salida, ${sqlDiasHospitalizacion('c', 'po')} AS dias_hospitalizacion,
+      po.fecha_traslado_intermedio, po.traslado_intermedio_no_aplica, ${sqlDiasUci('c', 'po')} AS dias_uci, po.fecha_salida, ${sqlDiasHospitalizacion('c', 'po')} AS dias_hospitalizacion,
       condicion_salida.valor AS condicion_salida, po.condicion_salida_otro,
-      s.fecha_control_cirugia, s.rehabilitacion_cardiaca, estado_herida.valor AS estado_herida, s.estado_herida_otro,
+      s.no_aplica AS seguimiento_no_aplica, s.fecha_control_cirugia, s.rehabilitacion_cardiaca, estado_herida.valor AS estado_herida, s.estado_herida_otro,
       s.llamado_15_dias, s.fecha_llamada_15_dias, s.persona_recibe_llamada, s.reingreso_30_dias, s.fecha_reingreso,
       causa_reingreso.valor AS causa_reingreso, s.causa_reingreso_otro, s.observaciones
     FROM pacientes_adultos p
@@ -1123,8 +1142,9 @@ async function filasExportacion(grupo, cirugiaIds) {
       `${SQL_EXPORTACION[grupo]} ${cirugiaIds ? 'AND c.id IN (?)' : ''} ORDER BY ${orden}`,
       cirugiaIds ? [cirugiaIds] : [],
     )
-    return filas.map((f) => ({
+    return filas.map(({ traslado_intermedio_no_aplica, ...f }) => ({
       ...f,
+      fecha_traslado_intermedio: traslado_intermedio_no_aplica ? 'N/A' : f.fecha_traslado_intermedio,
       superficie_corporal: f.peso_kg ? redondear(superficieCorporal(f.peso_kg), 2) : null,
       // La edad cumplida el día de la cirugía (sin cirugía, vacía): la misma regla que la ficha.
       edad_cirugia: textoEdad(f.fecha_nacimiento, f.fecha_cirugia),

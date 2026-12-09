@@ -4,6 +4,7 @@ import { nuevoId } from './db.mjs'
 import { validarClave } from './auth.mjs'
 
 const ESTADO = "ENUM('pendiente','completo','no_aplica') NOT NULL DEFAULT 'pendiente'"
+const CHECK_TALLA_ADULTO = 'CHECK (talla_cm IS NULL OR talla_cm BETWEEN 90 AND 300)'
 const AUDITORIA_COLS = `
     creado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     creado_por CHAR(36) NOT NULL,
@@ -15,6 +16,7 @@ const opcion = (columna) => `FOREIGN KEY (${columna}) REFERENCES opciones_lista(
 const tablas = [
   `CREATE TABLE IF NOT EXISTS usuarios (
     id CHAR(36) PRIMARY KEY,
+    -- Identificador de acceso. El nombre de la columna se conserva para bases existentes.
     email VARCHAR(255) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     nombre_completo VARCHAR(255) NOT NULL,
@@ -200,6 +202,7 @@ const tablas = [
     unidad_pop_id CHAR(36) NULL,
     horas_ventilacion_mecanica INT NULL,
     fecha_traslado_intermedio DATE NULL,
+    traslado_intermedio_no_aplica BOOLEAN NOT NULL DEFAULT false,
     fecha_salida DATE NULL,
     condicion_salida_id CHAR(36) NULL,
     estado_modulo ${ESTADO},${AUDITORIA_COLS},
@@ -253,6 +256,7 @@ const tablas = [
     numero_fila INT NOT NULL,
     datos_originales JSON NOT NULL,
     datos_normalizados JSON NULL,
+    revision_borrador JSON NULL,
     errores JSON NULL,
     estado ENUM('pendiente','valido','con_errores','importado','descartado') NOT NULL DEFAULT 'pendiente',
     paciente_id CHAR(36) NULL,
@@ -289,7 +293,7 @@ const tablas = [
     eliminado_por CHAR(36) NULL,${AUDITORIA_COLS},
     CONSTRAINT ck_pacad_identificacion CHECK (identificacion REGEXP '^[0-9]+$'),
     CONSTRAINT ck_pacad_peso CHECK (peso_kg IS NULL OR peso_kg BETWEEN 30 AND 300),
-    CONSTRAINT ck_pacad_talla CHECK (talla_cm IS NULL OR talla_cm BETWEEN 120 AND 230),
+    CONSTRAINT ck_pacad_talla_90_300 ${CHECK_TALLA_ADULTO},
     KEY ix_pacad_eliminado (eliminado),
     KEY ix_pacad_nombre (nombre_completo),
     KEY ix_pacad_identificacion (identificacion),
@@ -383,6 +387,7 @@ const tablas = [
     unidad_pop_id CHAR(36) NULL,
     horas_ventilacion_mecanica INT NULL,
     fecha_traslado_intermedio DATE NULL,
+    traslado_intermedio_no_aplica BOOLEAN NOT NULL DEFAULT false,
     dias_estancia_uci INT NULL,
     fecha_salida DATE NULL,
     dias_hospitalizacion_total INT NULL,
@@ -433,6 +438,7 @@ const tablas = [
 // MySQL (a diferencia de MariaDB) no soporta "ADD COLUMN/CONSTRAINT IF NOT EXISTS", así que cada
 // alteración se intenta y se ignora si ya fue aplicada en una ejecución anterior.
 const alteraciones = [
+  ['importaciones_filas', 'revision_borrador', `ALTER TABLE importaciones_filas ADD COLUMN revision_borrador JSON NULL`],
   ['cirugias', 'fecha_procedimiento_2', `ALTER TABLE cirugias ADD COLUMN fecha_procedimiento_2 DATE NULL AFTER fecha_cirugia`],
   ['cirugias', 'fecha_procedimiento_3', `ALTER TABLE cirugias ADD COLUMN fecha_procedimiento_3 DATE NULL AFTER fecha_procedimiento_2`],
   ['cirugias', 'numero_implante', `ALTER TABLE cirugias ADD COLUMN numero_implante VARCHAR(100) NULL AFTER implante_id`],
@@ -473,6 +479,8 @@ const alteraciones = [
   ['cirugias_adultos_complicaciones_intraqx', 'especificacion', `ALTER TABLE cirugias_adultos_complicaciones_intraqx ADD COLUMN especificacion VARCHAR(255) NULL`],
   ['postoperatorio', 'condicion_salida_otro', `ALTER TABLE postoperatorio ADD COLUMN condicion_salida_otro VARCHAR(255) NULL AFTER condicion_salida_id`],
   ['postoperatorio_adultos', 'condicion_salida_otro', `ALTER TABLE postoperatorio_adultos ADD COLUMN condicion_salida_otro VARCHAR(255) NULL AFTER condicion_salida_id`],
+  ['postoperatorio', 'traslado_intermedio_no_aplica', `ALTER TABLE postoperatorio ADD COLUMN traslado_intermedio_no_aplica BOOLEAN NOT NULL DEFAULT false AFTER fecha_traslado_intermedio`],
+  ['postoperatorio_adultos', 'traslado_intermedio_no_aplica', `ALTER TABLE postoperatorio_adultos ADD COLUMN traslado_intermedio_no_aplica BOOLEAN NOT NULL DEFAULT false AFTER fecha_traslado_intermedio`],
   ['postoperatorio_complicaciones_pop', 'especificacion', `ALTER TABLE postoperatorio_complicaciones_pop ADD COLUMN especificacion VARCHAR(255) NULL`],
   ['postoperatorio_adultos_complicaciones_pop', 'especificacion', `ALTER TABLE postoperatorio_adultos_complicaciones_pop ADD COLUMN especificacion VARCHAR(255) NULL`],
   ['seguimientos', 'estado_herida_otro', `ALTER TABLE seguimientos ADD COLUMN estado_herida_otro VARCHAR(255) NULL AFTER estado_herida_id`],
@@ -501,7 +509,9 @@ const llavesForaneas = [
   ['fk_cpad_tipo_implante', 'cirugias_adultos_procedimientos', 'FOREIGN KEY (tipo_implante_id) REFERENCES opciones_lista(id)'],
 ]
 
-const restricciones = []
+const restricciones = [
+  ['ck_pacad_talla_90_300', 'pacientes_adultos', CHECK_TALLA_ADULTO],
+]
 
 // Restricciones CHECK que dejaron de aplicar. Las dos de fecha_procedimiento_2/3 exigían que cada
 // procedimiento adicional tuviera su propia fecha, posterior a la anterior; desde el 30-oct los
@@ -511,6 +521,9 @@ const restricciones = []
 const restriccionesRetiradas = [
   ['ck_cir_fecha2_posterior', 'cirugias'],
   ['ck_cir_fecha3_posterior', 'cirugias'],
+  // La talla debe cumplir el nuevo rango antes de retirar las restricciones anteriores.
+  ['ck_pacad_talla', 'pacientes_adultos'],
+  ['ck_pacad_talla_cm', 'pacientes_adultos'],
 ]
 
 // Columnas clínicas que dejaron de usarse. Las 4 de complicaciones se retiran porque esa
@@ -831,6 +844,6 @@ export async function inicializarBase(pool, admin) {
     await pool.query("INSERT INTO usuarios (id, email, password_hash, nombre_completo, rol) VALUES (?, ?, ?, ?, 'administrador')", [
       nuevoId(), admin.email.toLowerCase(), await bcrypt.hash(admin.password, 12), admin.nombre,
     ])
-    console.log(`Primer administrador creado: ${admin.email}`)
+    console.log('Primer administrador creado.')
   }
 }

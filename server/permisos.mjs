@@ -1,5 +1,6 @@
 import { ErrorApi, asincrono } from './errores.mjs'
 import { registrarEvento } from './auditoria-seguridad.mjs'
+import { config } from './config.mjs'
 
 export const ROLES = ['administrador', 'registrador', 'consulta']
 
@@ -18,7 +19,17 @@ export function permisosClinicos(req, res, next) {
 }
 
 export function exigirReautenticacion(req, _res, next) {
-  if (!req.reautenticacionReciente) return next(new ErrorApi(403, 'REAUTENTICACION_REQUERIDA',
-    'Confirme su contraseña y doble factor en Seguridad de mi cuenta antes de continuar.'))
+  if (!req.reautenticacionReciente) return next(errorReautenticacion())
   next()
+}
+
+export function errorReautenticacion() {
+  const mensaje = config.autenticadorRequerido
+    ? 'Confirme su contraseña y doble factor en Seguridad de mi cuenta antes de continuar.'
+    : 'Confirme su contraseña en Seguridad de mi cuenta antes de continuar.'
+  return new ErrorApi(403, 'REAUTENTICACION_REQUERIDA', mensaje)
+}
+
+export function exigirReautenticacionAdministrativa(req, res, next) {
+  return req.sesionLocal || req.sesionSinAutenticador ? exigirReautenticacion(req, res, next) : next()
 }

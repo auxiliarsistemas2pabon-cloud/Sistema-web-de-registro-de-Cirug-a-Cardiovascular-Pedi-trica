@@ -14,23 +14,37 @@ export function mesesCumplidos(nacimiento: string | null | undefined, hasta: str
   return (ah - an) * 12 + (mh - mn) - (dh < dn ? 1 : 0)
 }
 
+function textoMeses(meses: number): string {
+  return `${meses} ${meses === 1 ? 'mes' : 'meses'}`
+}
+
 /**
- * La edad cumplida en `hasta` (hoy, si no se indica) calculada con la fecha de nacimiento (pedido del
- * jefe del servicio): menores de 1 año en meses y desde 1 año en años. Antes del primer mes se agregan
- * los días, "0 meses (12 días)", para no perder el dato en los neonatos. La misma regla está en
- * textoEdad (server/validar.mjs), que la usa en el Excel.
+ * Edad cumplida en `hasta` (hoy, si se omite). Antes del primer año se muestran los meses,
+ * con días para neonatos. A partir del primer año se muestran años y, en pediatría, los meses restantes.
  */
-export function formatearEdad(nacimiento: string | null | undefined, hasta: string | null | undefined = hoyIso()): string {
+export function formatearEdad(
+  nacimiento: string | null | undefined,
+  hasta: string | null | undefined = hoyIso(),
+  incluirMeses = false,
+): string {
   const meses = mesesCumplidos(nacimiento, hasta)
   if (meses === null) return ''
   if (meses >= 12) {
     const anios = Math.floor(meses / 12)
-    return `${anios} ${anios === 1 ? 'año' : 'años'}`
+    const mesesRestantes = meses % 12
+    const textoAnios = `${anios} ${anios === 1 ? 'año' : 'años'}`
+    return incluirMeses && mesesRestantes ? `${textoAnios} ${textoMeses(mesesRestantes)}` : textoAnios
   }
-  const textoMeses = `${meses} ${meses === 1 ? 'mes' : 'meses'}`
-  if (meses > 0) return textoMeses
+  if (meses > 0) return textoMeses(meses)
   const dias = diasEntre(nacimiento!, hasta!)
-  return `${textoMeses} (${dias} ${dias === 1 ? 'día' : 'días'})`
+  return `${textoMeses(meses)} (${dias} ${dias === 1 ? 'día' : 'días'})`
+}
+
+export function formatearEdadPediatrica(
+  nacimiento: string | null | undefined,
+  hasta?: string | null,
+): string {
+  return formatearEdad(nacimiento, hasta, true)
 }
 
 /** Días entre dos fechas ISO (yyyy-mm-dd), sin que el horario de verano o la hora del día los mueva. */

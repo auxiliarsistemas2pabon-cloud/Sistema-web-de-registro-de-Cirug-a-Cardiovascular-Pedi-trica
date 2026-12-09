@@ -3,13 +3,14 @@ import { createContext, use, useCallback, useEffect, useRef, useState, type Reac
 import { alExpirar, api } from '../lib/api'
 import type { PasoAuth, Perfil } from '../types/db'
 
-interface EstadoAcceso { perfil: Perfil; paso: PasoAuth }
+interface EstadoAcceso { perfil: Perfil; paso: PasoAuth; autenticador_requerido?: boolean }
 
 interface AuthState {
   perfil: Perfil | null
   paso: PasoAuth | null
+  autenticadorRequerido: boolean
   cargando: boolean
-  iniciarSesion: (email: string, password: string) => Promise<void>
+  iniciarSesion: (identificador: string, password: string) => Promise<void>
   cerrarSesion: () => Promise<void>
   refrescarSesion: () => Promise<void>
 }
@@ -44,6 +45,7 @@ function avisarCambioSesion() {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [perfil, setPerfil] = useState<Perfil | null>(null)
   const [paso, setPaso] = useState<PasoAuth | null>(null)
+  const [autenticadorRequerido, setAutenticadorRequerido] = useState(true)
   const [cargando, setCargando] = useState(true)
   const [errorCierre, setErrorCierre] = useState<string | null>(null)
   const queryClient = useQueryClient()
@@ -54,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     versionSesion.current++
     setPerfil(null)
     setPaso(null)
+    setAutenticadorRequerido(true)
     // Los datos clínicos en caché no deben sobrevivir al cierre de sesión.
     queryClient.clear()
   }, [queryClient])
@@ -64,6 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (version !== versionSesion.current) return
     setPerfil(estado.perfil)
     setPaso(estado.paso)
+    setAutenticadorRequerido(estado.autenticador_requerido !== false)
   }, [])
 
   const revocarEnServidor = useCallback(() => {
@@ -126,19 +130,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [limpiarSesion, refrescarSesion, revocarEnServidor])
 
-  async function iniciarSesion(email: string, password: string) {
+  async function iniciarSesion(identificador: string, password: string) {
     if (hayCierrePendiente()) await revocarEnServidor()
     const version = ++versionSesion.current
-    const estado = await api.post<EstadoAcceso>('/auth/login', { email, password })
+    const estado = await api.post<EstadoAcceso>('/auth/login', { email: identificador, password })
     if (version !== versionSesion.current) return
     queryClient.clear()
     avisarCambioSesion()
     setErrorCierre(null)
     setPerfil(estado.perfil)
     setPaso(estado.paso)
+    setAutenticadorRequerido(estado.autenticador_requerido !== false)
   }
 
-  return <AuthContext.Provider value={{ perfil, paso, cargando, iniciarSesion, cerrarSesion, refrescarSesion }}>
+  return <AuthContext.Provider value={{ perfil, paso, autenticadorRequerido, cargando, iniciarSesion, cerrarSesion, refrescarSesion }}>
     {errorCierre && <div role="alert" className="bg-destructive p-3 text-sm text-white">
       {errorCierre} <button type="button" className="underline" onClick={() => void cerrarSesion()}>Reintentar cierre de sesión</button>
     </div>}

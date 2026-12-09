@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { usePermisos } from '../../auth/permisos'
 import { claseBotonSecundarioCompacto, claseInput } from '../../components/Campo'
-import { Cargando, EstadoVacio } from '../../components/Estados'
+import { useExportacionProtegida } from '../../components/ConfirmarExportacion'
+import { Cargando, EstadoVacio, MensajeError } from '../../components/Estados'
 import { SinDatosGrafico } from '../../components/GraficoComun'
 import { IconoBajar, IconoBuscar, IconoCerrar, IconoFiltro } from '../../components/iconos'
 import { Tarjeta } from '../../components/Tarjeta'
@@ -10,7 +11,6 @@ import { descargarMatrizExcel, type FilaExportacion } from '../../lib/excelMatri
 import { formatearNumero, redondear } from '../../lib/estadisticas'
 import { formatearFecha } from '../../lib/fechas'
 import type { GrupoActivo } from '../../lib/grupoActivo'
-import { ENCABEZADOS_EXPORTACION, ENCABEZADOS_EXPORTACION_ADULTOS } from '../../lib/importacion'
 import { DetallePaciente } from './DetallePaciente'
 import { NOMBRE_CAMPO, type CampoFiltro, type Filtro } from './filtros'
 
@@ -28,12 +28,13 @@ export interface Estadisticas {
 
 type CampoEtiqueta = 'sexo' | 'procedencia' | 'peso' | 'talla' | 'superficie' | 'dias_uci' | 'horas_vm' | 'estado_herida'
 
-/** Un paciente operado en el periodo, con todas sus variables (GET /indicadores/pacientes). */
+/** Una cirugía en el periodo, con las variables de su ficha (GET /indicadores/pacientes). */
 export interface PacienteMatriz {
   paciente_id: string
   /** La cirugía que esta fila describe — en adultos, un paciente puede tener varias (reintervención). */
   cirugia_id: string
   numero_paciente: number
+  numero_episodio?: number
   /** Documento de identidad: solo dígitos (así lo exige la base de datos). */
   identificacion: string
   fecha_cirugia: string
@@ -107,6 +108,7 @@ const claseEncabezado =
 interface Props {
   pacientes: PacienteMatriz[] | undefined
   cargando: boolean
+  errorCarga: boolean
   /** Nombre del grupo como se lee en pantalla y en el Excel ("Pacientes pediátricos"). */
   grupo: string
   claveGrupo: GrupoActivo
@@ -118,18 +120,18 @@ interface Props {
 }
 
 /**
- * Matriz de resumen por paciente: una sola tabla con una fila por paciente operado y sus variables en
+ * Matriz de resumen por paciente: una sola tabla con una fila por cirugía y sus variables en
  * columnas, con un buscador por documento. Un clic en un valor filtra todo el tablero por él (en las
  * columnas numéricas, por su rango). Al buscar un paciente por su documento, debajo de la tabla
  * aparece todo lo que se le hizo. El Excel lleva los mismos pacientes con todos los campos de su ficha
  * (pedido del 23-oct), no solo las columnas que caben en pantalla.
  */
-export function MatrizResumen({ pacientes, cargando, grupo, claveGrupo, desde, hasta, filtros, onFiltrar, nombreArchivo }: Props) {
+export function MatrizResumen({ pacientes, cargando, errorCarga, grupo, claveGrupo, desde, hasta, filtros, onFiltrar, nombreArchivo }: Props) {
   const { administrar } = usePermisos()
   const [busqueda, setBusqueda] = useState('')
-  const [descargando, setDescargando] = useState(false)
-  const [errorDescarga, setErrorDescarga] = useState(false)
+  const { descargando, esperandoConfirmacion, errorDescarga, confirmarDescarga, solicitarDescarga } = useExportacionProtegida()
   const filas = pacientes ?? []
+  const adultos = claveGrupo === 'adultos'
   // El documento solo tiene dígitos: se ignoran puntos, espacios o guiones al escribirlo
   // ("1.085.123" encuentra 1085123), y basta con una parte para encontrarlo.
   const buscado = busqueda.replace(/\D/g, '')
@@ -142,31 +144,23 @@ export function MatrizResumen({ pacientes, cargando, grupo, claveGrupo, desde, h
   const filtrado = (campo: CampoFiltro) => filtros.some((f) => f.campo === campo)
 
   async function descargarExcel() {
-    setDescargando(true)
-    setErrorDescarga(false)
-    try {
-      const parametros = new URLSearchParams({ desde, hasta })
-      if (filtros.length) parametros.set('filtros', JSON.stringify(filtros.map(({ campo, valor }) => ({ campo, valor }))))
-      const ruta = claveGrupo === 'adultos' ? '/indicadores/adultos/exportar' : '/indicadores/exportar'
-      const { filas: todas } = await api.get<{ filas: FilaExportacion[] }>(`${ruta}?${parametros}`)
-      // La búsqueda por documento es de la pantalla: se aplica igual aquí, sobre las mismas filas.
-      const filasExcel = buscado ? todas.filter((f) => String(f.identificacion ?? '').includes(buscado)) : todas
-      await descargarMatrizExcel({
-        titulo: `Matriz de resumen por paciente · ${grupo}`,
-        subtitulo: `Fecha de cirugía: ${periodo} · ${filasExcel.length} pacientes operados`,
-        condiciones: [
-          ...filtros.map((f) => `${NOMBRE_CAMPO[f.campo]} = ${f.etiqueta}`),
-          ...(buscado ? [`Documento contiene ${buscado}`] : []),
-        ],
-        columnas: claveGrupo === 'adultos' ? ENCABEZADOS_EXPORTACION_ADULTOS : ENCABEZADOS_EXPORTACION,
-        filas: filasExcel,
-        nombreArchivo,
-      })
-    } catch {
-      setErrorDescarga(true)
-    } finally {
-      setDescargando(false)
-    }
+    const parametros = new URLSearchParams({ desde, hasta })
+    if (filtros.length) parametros.set('filtros', JSON.stringify(filtros.map(({ campo, valor }) => ({ campo, valor }))))
+    const ruta = claveGrupo === 'adultos' ? '/indicadores/adultos/exportar' : '/indicadores/exportar'
+    const { filas: todas } = await api.get<{ filas: FilaExportacion[] }>(`${ruta}?${parametros}`)
+    // La búsqueda por documento es de la pantalla: se aplica igual aquí, sobre las mismas filas.
+    const filasExcel = buscado ? todas.filter((f) => String(f.identificacion ?? '').includes(buscado)) : todas
+    await descargarMatrizExcel({
+      titulo: `Matriz de resumen por paciente · ${grupo}`,
+      subtitulo: `Fecha de cirugía: ${periodo} · ${filasExcel.length} ${filasExcel.length === 1 ? 'cirugía' : 'cirugías'}`,
+      condiciones: [
+        ...filtros.map((f) => `${NOMBRE_CAMPO[f.campo]} = ${f.etiqueta}`),
+        ...(buscado ? [`Documento contiene ${buscado}`] : []),
+      ],
+      grupo: claveGrupo,
+      filas: filasExcel,
+      nombreArchivo,
+    })
   }
 
   return (
@@ -175,7 +169,7 @@ export function MatrizResumen({ pacientes, cargando, grupo, claveGrupo, desde, h
         titulo="Matriz de resumen por paciente"
         acciones={
           administrar && visibles.length > 0 && (
-            <button type="button" onClick={() => void descargarExcel()} disabled={descargando} className={claseBotonSecundarioCompacto}>
+            <button type="button" onClick={() => void solicitarDescarga(descargarExcel)} disabled={descargando || esperandoConfirmacion} className={claseBotonSecundarioCompacto}>
               <IconoBajar />
               {descargando ? 'Generando…' : 'Descargar Excel'}
             </button>
@@ -186,7 +180,7 @@ export function MatrizResumen({ pacientes, cargando, grupo, claveGrupo, desde, h
           {[
             ['Grupo', grupo],
             ['Fecha de cirugía', periodo],
-            ['Pacientes operados', String(filas.length)],
+            ['Cirugías en el periodo', pacientes ? String(filas.length) : '—'],
           ].map(([etiqueta, valor]) => (
             <div key={etiqueta}>
               <dt className="text-xs text-slate-500">{etiqueta}</dt>
@@ -194,12 +188,14 @@ export function MatrizResumen({ pacientes, cargando, grupo, claveGrupo, desde, h
             </div>
           ))}
         </dl>
-        {errorDescarga && <p className="mt-4 text-sm text-red-700">No se pudo generar el archivo. Intente de nuevo.</p>}
+        {confirmarDescarga && <div className="mt-4">{confirmarDescarga}</div>}
+        {errorDescarga && <p role="alert" className="mt-4 text-sm text-red-700">{errorDescarga}</p>}
+        {errorCarga && <MensajeError>No se pudo actualizar la matriz. Usa Actualizar para volver a intentarlo.</MensajeError>}
 
         {cargando && !pacientes ? (
           <Cargando />
         ) : filas.length === 0 ? (
-          <SinDatosGrafico />
+          !errorCarga && <SinDatosGrafico />
         ) : (
           <>
             <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -235,7 +231,7 @@ export function MatrizResumen({ pacientes, cargando, grupo, claveGrupo, desde, h
               {buscado && (
                 <p className="text-sm text-slate-600" aria-live="polite">
                   <span className="font-semibold text-slate-900">{visibles.length}</span> de {filas.length}{' '}
-                  {filas.length === 1 ? 'paciente' : 'pacientes'}
+                  {filas.length === 1 ? 'cirugía' : 'cirugías'}
                 </p>
               )}
               <p className="text-xs text-slate-500 sm:ml-auto">
@@ -255,15 +251,16 @@ export function MatrizResumen({ pacientes, cargando, grupo, claveGrupo, desde, h
                 }
               />
             ) : (
-              // Una sola tabla: una fila por paciente y todas sus variables en columnas. El recuadro tiene
+              // Una sola tabla: una fila por cirugía y todas sus variables en columnas. El recuadro tiene
               // su propio scroll para que el encabezado quede siempre a la vista (y, en pantallas
               // angostas, el N.º del paciente fijo a la izquierda).
               <div className="-mx-5 -mb-5 mt-3 max-h-[75vh] overflow-auto border-t border-slate-200">
                 <table className="w-full min-w-[72.5rem] table-fixed text-sm">
                   <thead>
                     <tr>
-                      <th scope="col" className={`${claseEncabezado} sticky left-0 z-20 w-[4.5rem] pl-5 text-left`}>N.º</th>
+                      <th scope="col" aria-sort="ascending" className={`${claseEncabezado} sticky left-0 z-20 w-[6.5rem] pl-5 text-left`}>N.º paciente</th>
                       <th scope="col" className={`${claseEncabezado} w-[7rem] text-left`}>Documento</th>
+                      {adultos && <th scope="col" className={`${claseEncabezado} w-[7.5rem] text-left`}>Intervención</th>}
                       <th scope="col" className={`${claseEncabezado} w-[6.5rem] text-left`}>Fecha de cirugía</th>
                       {COLUMNAS.map((c) => (
                         <th key={c.etiqueta} scope="col" className={`${claseEncabezado} ${c.ancho} ${c.numerica ? 'text-right' : 'text-left'}`}>
@@ -293,6 +290,7 @@ export function MatrizResumen({ pacientes, cargando, grupo, claveGrupo, desde, h
                             <DocumentoResaltado documento={p.identificacion} buscado={buscado} />
                           </button>
                         </td>
+                        {adultos && <td className="px-3 py-1.5 tabular-nums text-slate-700">{p.numero_episodio ?? '—'}</td>}
                         <td className="px-3 py-1.5 tabular-nums text-slate-700">{formatearFecha(p.fecha_cirugia)}</td>
                         {COLUMNAS.map((c) => {
                           const etiqueta = c.etiqueta === 'estado_herida' && p.seguimiento_no_aplica ? null : p.etiquetas[c.etiqueta]

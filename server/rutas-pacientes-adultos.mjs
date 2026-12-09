@@ -1,7 +1,8 @@
 import { Router } from 'express'
-import { exigirReautenticacion, exigirRoles } from './permisos.mjs'
+import { exigirReautenticacion, exigirReautenticacionAdministrativa, exigirRoles } from './permisos.mjs'
 import { conTransaccion, hoyBogota, pool, todas, una } from './db.mjs'
 import { asincrono, validacion } from './errores.mjs'
+import { confirmarFilaAdultoExistente, eliminarFilaRevision, guardarRevision, pendientesRevision, registrarFilaAdulto } from './revisiones-importacion.mjs'
 import { filaApi, sqlDiasHospitalizacion, sqlDiasUci } from './servicios.mjs'
 import {
   actualizarPacienteAdulto, crearEpisodioAdulto, crearPacienteAdulto, guardarCirugiaAdulto, guardarDiagnosticoAdulto,
@@ -13,7 +14,7 @@ export const rutasPacientesAdultos = Router()
 
 // La lista muestra una fila por paciente con el resumen de su intervención más reciente — cuando
 // hay varias, el detalle de todas se ve dentro de la ficha (selector de intervenciones).
-const SQL_RESUMEN = `
+const sqlResumen = (incluirFechas = false) => `
   SELECT
     p.id AS paciente_id, p.numero_paciente, p.nombre_completo, p.identificacion, p.fecha_nacimiento,
     DATEDIFF(?, p.fecha_nacimiento) AS edad_dias,
@@ -28,7 +29,10 @@ const SQL_RESUMEN = `
     COALESCE(s.estado_modulo, 'pendiente') AS estado_m5,
     dg.valor AS diagnostico_valor, d.euroscore, eps.valor AS eps_valor,
     pr.valor AS procedencia_valor, cs.valor AS condicion_salida_valor, p.eliminado,
-    ultimo.total_episodios
+    ultimo.total_episodios${incluirFechas ? `,
+    COALESCE((SELECT JSON_ARRAYAGG(ca.fecha_cirugia)
+      FROM episodios_adultos ea JOIN cirugias_adultos ca ON ca.episodio_id = ea.id
+      WHERE ea.paciente_id = p.id AND ca.fecha_cirugia IS NOT NULL), JSON_ARRAY()) AS fechas_cirugia` : ''}
   FROM pacientes_adultos p
   JOIN (
     SELECT paciente_id, MAX(numero_episodio) AS numero_episodio, COUNT(*) AS total_episodios
@@ -80,7 +84,7 @@ rutasPacientesAdultos.get('/', asincrono(async (req, res) => {
     parametros.push(q.fechaCirugiaHasta)
   }
 
-  const filas = await todas(pool, `${SQL_RESUMEN} WHERE ${condiciones.join(' AND ')} ORDER BY p.numero_paciente DESC LIMIT 1000`, parametros)
+  const filas = await todas(pool, `${sqlResumen(q.incluirFechas === '1')} WHERE ${condiciones.join(' AND ')} ORDER BY p.numero_paciente DESC LIMIT 1000`, parametros)
   res.json(filas.map(resumenApi))
 }))
 
@@ -89,13 +93,19 @@ rutasPacientesAdultos.post('/', asincrono(async (req, res) => {
   res.status(201).json({ id })
 }))
 
+rutasPacientesAdultos.get('/pendientes-revision', pendientesRevision('adultos'))
+rutasPacientesAdultos.patch('/pendientes-revision/:id', guardarRevision('adultos'))
+rutasPacientesAdultos.post('/pendientes-revision/:id/registrar', exigirRoles('administrador'), exigirReautenticacionAdministrativa, registrarFilaAdulto)
+rutasPacientesAdultos.post('/pendientes-revision/:id/confirmar-existente', exigirRoles('administrador'), exigirReautenticacionAdministrativa, confirmarFilaAdultoExistente)
+rutasPacientesAdultos.post('/pendientes-revision/:id/eliminar', exigirRoles('administrador'), exigirReautenticacion, eliminarFilaRevision('adultos'))
+
 rutasPacientesAdultos.get('/:id', asincrono(async (req, res) => {
   res.json(filaApi('pacientes_adultos', await obtenerPacienteAdulto(pool, req.params.id)))
 }))
 
 rutasPacientesAdultos.get('/:id/resumen', asincrono(async (req, res) => {
   await obtenerPacienteAdulto(pool, req.params.id)
-  const fila = await una(pool, `${SQL_RESUMEN} WHERE p.id = ?`, [hoyBogota(), req.params.id])
+  const fila = await una(pool, `${sqlResumen()} WHERE p.id = ?`, [hoyBogota(), req.params.id])
   res.json(resumenApi(fila))
 }))
 

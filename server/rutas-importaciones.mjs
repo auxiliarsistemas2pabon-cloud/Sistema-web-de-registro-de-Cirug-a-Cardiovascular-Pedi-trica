@@ -1,12 +1,11 @@
 import { Router } from 'express'
-import { createHash } from 'node:crypto'
-import { config } from './config.mjs'
 import { conTransaccion, conTransaccionBloqueada, nuevoId, pool, todas, una } from './db.mjs'
 import { esFechaIso } from './validar.mjs'
 import { ErrorApi, asincrono, noEncontrado, validacion } from './errores.mjs'
-import {
-  crearPaciente, guardarCirugia, guardarDiagnostico, guardarPostoperatorio, guardarSeguimiento,
-} from './servicios.mjs'
+import { aplicarImportacionAdulto } from './importacion-adultos.mjs'
+import { aplicarDatosPediatricos, bloqueoImportacionPediatrica } from './importacion-pediatria.mjs'
+
+export { aplicarImportacionAdulto } from './importacion-adultos.mjs'
 
 export const rutasImportaciones = Router()
 
@@ -74,7 +73,7 @@ rutasImportaciones.post('/filas/:id/aplicar', asincrono(async (req, res) => {
   const fechaCirugia = datos?.cirugia?.fecha_cirugia ?? null
   if (typeof identificacion !== 'string' || !/^[0-9]{1,50}$/.test(identificacion.trim())
     || (fechaCirugia !== null && !esFechaIso(fechaCirugia))) throw validacion('La identificación o la fecha de cirugía de la fila no es válida.')
-  const bloqueo = createHash('sha256').update(`${config.db.database}\0${identificacion.trim()}`).digest('hex')
+  const bloqueo = bloqueoImportacionPediatrica(identificacion)
 
   try {
     const pacienteId = await conTransaccionBloqueada(bloqueo, async (conexion) => {
@@ -93,14 +92,7 @@ rutasImportaciones.post('/filas/:id/aplicar', asincrono(async (req, res) => {
         throw new ErrorApi(409, 'IDENTIFICACION_DUPLICADA',
           `Este paciente ya está registrado con esta misma cirugía (N° ${misma.numero_paciente}). Si es un reingreso, la fecha de cirugía debe ser otra.`)
       }
-      const id = await crearPaciente(conexion, req.usuario, datos.paciente, { origen: 'importado', lote_importacion_id: fila.lote_id })
-      if (datos.diagnostico) await guardarDiagnostico(conexion, req.usuario, id, datos.diagnostico)
-      if (datos.cirugia) await guardarCirugia(conexion, req.usuario, id, datos.cirugia)
-      if (datos.postoperatorio) await guardarPostoperatorio(conexion, req.usuario, id, datos.postoperatorio)
-      if (datos.seguimiento) {
-        const seguimiento = await una(conexion, 'SELECT no_aplica FROM seguimientos WHERE paciente_id = ?', [id])
-        if (seguimiento && !seguimiento.no_aplica) await guardarSeguimiento(conexion, req.usuario, id, datos.seguimiento)
-      }
+      const id = await aplicarDatosPediatricos(conexion, req.usuario, datos, fila.lote_id)
       await conexion.query("UPDATE importaciones_filas SET estado = 'importado', paciente_id = ?, errores = NULL WHERE id = ?", [id, fila.id])
       return id
     })
@@ -122,4 +114,9 @@ rutasImportaciones.post('/filas/:id/aplicar', asincrono(async (req, res) => {
     if (error?.code === 'ER_DUP_ENTRY') throw new ErrorApi(409, 'IDENTIFICACION_DUPLICADA', mensaje)
     throw error
   }
+}))
+
+rutasImportaciones.post('/adultos/aplicar', asincrono(async (req, res) => {
+  const resultado = await aplicarImportacionAdulto(req.usuario, req.body)
+  res.status(resultado.duplicada ? 200 : 201).json(resultado)
 }))

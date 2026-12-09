@@ -1,7 +1,8 @@
 import { Router } from 'express'
-import { exigirReautenticacion, exigirRoles } from './permisos.mjs'
+import { exigirReautenticacion, exigirReautenticacionAdministrativa, exigirRoles } from './permisos.mjs'
 import { conTransaccion, hoyBogota, pool, todas, una } from './db.mjs'
 import { asincrono, validacion } from './errores.mjs'
+import { confirmarFilaPediatricaExistente, eliminarFilaRevision, guardarRevision, pendientesRevision, registrarFilaPediatrica } from './revisiones-importacion.mjs'
 import {
   actualizarPaciente, crearPaciente, filaApi, guardarCirugia, guardarDiagnostico, guardarPostoperatorio, guardarSeguimiento,
   marcarEliminado, obtenerCirugia, obtenerDiagnostico, obtenerPaciente, obtenerPostoperatorio, obtenerSeguimiento,
@@ -83,6 +84,12 @@ rutasPacientes.post('/', asincrono(async (req, res) => {
   const id = await conTransaccion((conexion) => crearPaciente(conexion, req.usuario, req.body))
   res.status(201).json({ id })
 }))
+
+rutasPacientes.get('/pendientes-revision', pendientesRevision('pediatria'))
+rutasPacientes.patch('/pendientes-revision/:id', guardarRevision('pediatria'))
+rutasPacientes.post('/pendientes-revision/:id/registrar', exigirRoles('administrador'), exigirReautenticacionAdministrativa, registrarFilaPediatrica)
+rutasPacientes.post('/pendientes-revision/:id/confirmar-existente', exigirRoles('administrador'), exigirReautenticacionAdministrativa, confirmarFilaPediatricaExistente)
+rutasPacientes.post('/pendientes-revision/:id/eliminar', exigirRoles('administrador'), exigirReautenticacion, eliminarFilaRevision('pediatria'))
 
 rutasPacientes.get('/:id', asincrono(async (req, res) => {
   res.json(filaApi('pacientes', await obtenerPaciente(pool, req.params.id)))

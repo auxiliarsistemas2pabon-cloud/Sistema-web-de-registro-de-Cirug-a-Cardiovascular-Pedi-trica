@@ -1,11 +1,12 @@
 import bcrypt from 'bcryptjs'
 import { Router } from 'express'
 import { perfilPublico, validarClave } from './auth.mjs'
-import { ROLES, exigirReautenticacion } from './permisos.mjs'
+import { ROLES, errorReautenticacion, exigirReautenticacion } from './permisos.mjs'
+import { config } from './config.mjs'
 import { registrarEvento } from './auditoria-seguridad.mjs'
 import { aBooleanos, conTransaccion, isoUtc, nuevoId, pool, todas, una } from './db.mjs'
 import { ErrorApi, asincrono, noEncontrado, reglaNegocio, validacion } from './errores.mjs'
-import { Validador, esFechaIso } from './validar.mjs'
+import { Validador, esFechaIso, esUsuarioNumerico } from './validar.mjs'
 
 // ---------------------------------------------------------------------------------------------
 // Listas desplegables
@@ -43,6 +44,9 @@ rutasListas.post('/opciones', asincrono(async (req, res) => {
 
   if (req.usuario.rol !== 'administrador' && categoriaCodigo !== 'DIAGNOSTICO') {
     throw new ErrorApi(403, 'SIN_PERMISO', 'Solo puede añadir diagnósticos desde la ficha clínica.')
+  }
+  if ((req.sesionLocal || req.sesionSinAutenticador) && !req.reautenticacionReciente && categoriaCodigo !== 'DIAGNOSTICO') {
+    throw errorReautenticacion()
   }
 
   const categoria = await una(pool, 'SELECT id FROM categorias_lista WHERE codigo = ?', [categoriaCodigo])
@@ -86,10 +90,12 @@ rutasAdmin.get('/usuarios', asincrono(async (_req, res) => {
 
 rutasAdmin.post('/usuarios', exigirReautenticacion, asincrono(async (req, res) => {
   const v = new Validador(req.body)
-  const email = v.texto('email', { obligatorio: true })?.toLowerCase() ?? null
+  const identificador = v.texto('email', { obligatorio: true })?.toLowerCase() ?? null
   const nombre = v.texto('nombre_completo', { obligatorio: true })
   const password = typeof req.body?.password === 'string' ? req.body.password : ''
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) v.error('email', 'Correo no válido.')
+  if (identificador && !esUsuarioNumerico(identificador) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identificador)) {
+    v.error('email', 'Ingrese un número de usuario de hasta 50 dígitos o un correo válido.')
+  }
   const problema = validarClave(password)
   const rol = req.body?.rol ?? 'consulta'
   if (!ROLES.includes(rol)) v.error('rol', 'Perfil no válido.')
@@ -101,11 +107,11 @@ rutasAdmin.post('/usuarios', exigirReautenticacion, asincrono(async (req, res) =
     const passwordHash = await bcrypt.hash(password, 12)
     await conTransaccion(async (conexion) => {
       await conexion.query('INSERT INTO usuarios (id, email, password_hash, nombre_completo, rol, clave_temporal) VALUES (?, ?, ?, ?, ?, true)',
-        [id, email, passwordHash, nombre, rol])
+        [id, identificador, passwordHash, nombre, rol])
       await registrarEvento(req, 'usuario_creado', { usuario_destino: id, rol }, conexion)
     })
   } catch (error) {
-    if (error?.code === 'ER_DUP_ENTRY') throw new ErrorApi(409, 'EMAIL_DUPLICADO', 'Ya existe un usuario con ese correo.')
+    if (error?.code === 'ER_DUP_ENTRY') throw new ErrorApi(409, 'EMAIL_DUPLICADO', 'Ese usuario o correo ya está registrado.')
     throw error
   }
   res.status(201).json({ id })
@@ -146,7 +152,8 @@ rutasAdmin.get('/eventos-seguridad', asincrono(async (_req, res) => {
 rutasAdmin.get('/seguridad/resumen', asincrono(async (_req, res) => {
   const eventos = await todas(pool, `SELECT evento, COUNT(*) AS total FROM eventos_seguridad
     WHERE fecha >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 24 HOUR) GROUP BY evento`)
-  const pendientes = await una(pool, 'SELECT COUNT(*) AS total FROM usuarios WHERE activo = 1 AND (mfa_secret IS NULL OR clave_temporal = true)')
+  const pendientes = await una(pool, `SELECT COUNT(*) AS total FROM usuarios WHERE activo = 1
+    AND (clave_temporal = true OR (? AND mfa_secret IS NULL))`, [config.autenticadorRequerido])
   res.json({ eventos_24h: eventos, cuentas_pendientes: pendientes.total })
 }))
 

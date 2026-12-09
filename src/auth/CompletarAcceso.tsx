@@ -13,7 +13,7 @@ export function CodigosRecuperacion({ codigos, continuar }: { codigos: string[];
 }
 
 export function CompletarAcceso() {
-  const { perfil, paso, cerrarSesion, refrescarSesion } = useAuth()
+  const { perfil, paso, autenticadorRequerido, cerrarSesion, refrescarSesion } = useAuth()
   const [actual, setActual] = useState('')
   const [nueva, setNueva] = useState('')
   const [confirmacion, setConfirmacion] = useState('')
@@ -32,13 +32,17 @@ export function CompletarAcceso() {
     await ejecutar(async () => {
       if (paso === 'clave') {
         if (nueva !== confirmacion) throw new Error('Las contraseñas no coinciden.')
-        await api.post('/auth/clave', { password_actual: actual, password_nueva: nueva, codigo })
+        await api.post('/auth/clave', {
+          password_actual: actual,
+          password_nueva: nueva,
+          ...(autenticadorRequerido ? { codigo } : {}),
+        })
         setActual(''); setNueva(''); setConfirmacion(''); setCodigo('')
         await refrescarSesion()
-      } else if (paso === 'inscripcion_mfa') {
+      } else if (autenticadorRequerido && paso === 'inscripcion_mfa') {
         const r = await api.post<{ codigos_recuperacion: string[] }>('/auth/mfa/activar', { codigo })
         setRecuperacion(r.codigos_recuperacion); setEnrolamiento(null); setCodigo('')
-      } else {
+      } else if (autenticadorRequerido && paso === 'mfa') {
         await api.post('/auth/mfa/verificar', { codigo: codigo.trim() })
         setCodigo(''); await refrescarSesion()
       }
@@ -48,19 +52,19 @@ export function CompletarAcceso() {
     <section className="w-full max-w-lg space-y-5 rounded-xl bg-white p-6 shadow">
       <h1 className="text-xl font-bold">Proteja el acceso a su cuenta</h1>
       <p className="text-sm text-slate-600">{perfil?.nombre_completo}. La ficha clínica estará disponible al completar estos pasos. Dispone de cinco minutos; si expira, vuelva a iniciar sesión.</p>
-      {recuperacion ? <CodigosRecuperacion codigos={recuperacion} continuar={() => void ejecutar(refrescarSesion)} /> : <>
-        {paso === 'inscripcion_mfa' && !enrolamiento && <div className="space-y-3">
+      {autenticadorRequerido && recuperacion ? <CodigosRecuperacion codigos={recuperacion} continuar={() => void ejecutar(refrescarSesion)} /> : <>
+        {autenticadorRequerido && paso === 'inscripcion_mfa' && !enrolamiento && <div className="space-y-3">
           <p>Configure una aplicación autenticadora para generar códigos de seis dígitos en su dispositivo.</p>
           <button className={claseBotonPrimario} disabled={ocupado} onClick={() => void ejecutar(async () => {
             setEnrolamiento(await api.post('/auth/mfa/enrolar'))
           })}>Configurar doble factor</button>
         </div>}
-        {enrolamiento && <div className="space-y-3">
+        {autenticadorRequerido && enrolamiento && <div className="space-y-3">
           <p>Escanee el QR con su aplicación autenticadora o ingrese esta clave manualmente.</p>
           <img src={enrolamiento.qr} width={240} height={240} alt="Código QR para configurar el doble factor" />
           <code className="block break-all rounded bg-slate-100 p-2 select-all">{enrolamiento.secreto}</code>
         </div>}
-        {(paso !== 'inscripcion_mfa' || enrolamiento) && <form onSubmit={enviar} className="space-y-4">
+        {(paso === 'clave' || (autenticadorRequerido && (paso === 'mfa' || enrolamiento))) && <form onSubmit={enviar} className="space-y-4">
           {paso === 'clave' && <>
             <p>Cambie su contraseña temporal. Use al menos doce caracteres con mayúsculas, minúsculas y números.</p>
             <label className="block">Contraseña actual<input aria-label="Contraseña actual" required type="password" autoComplete="current-password" className={claseInput} value={actual} onChange={(e) => setActual(e.target.value)} /></label>
@@ -68,7 +72,7 @@ export function CompletarAcceso() {
             <label className="block">Repita la nueva contraseña<input aria-label="Repita la nueva contraseña" required type="password" autoComplete="new-password" className={claseInput} value={confirmacion} onChange={(e) => setConfirmacion(e.target.value)} /></label>
             {nueva && confirmacion && nueva !== confirmacion && <p role="alert">Las contraseñas no coinciden.</p>}
           </>}
-          {(paso !== 'clave' || perfil?.mfa_activo) && <label className="block">
+          {autenticadorRequerido && (paso !== 'clave' || perfil?.mfa_activo) && <label className="block">
             {paso === 'mfa' ? 'Código de doble factor o código de recuperación' : 'Código de seis dígitos'}
             <input aria-label="Código de verificación" required autoComplete="one-time-code" className={claseInput} value={codigo} maxLength={32} onChange={(e) => setCodigo(e.target.value)} />
             <span className="text-xs text-slate-500">Un código ya utilizado no puede repetirse. Espere al siguiente código si es necesario.</span>

@@ -18,6 +18,9 @@ import { api, mensajeDe } from '../../lib/api'
 import type { PacienteAdultoDetalle } from '../../types/db'
 import { AvisoMismaIdentificacion } from '../../components/AvisoMismaIdentificacion'
 
+const TALLA_MIN_CM = 90
+const TALLA_MAX_CM = 300
+
 const esquema = z
   .object({
     nombre_completo: z.string().trim().min(1, 'El nombre completo es obligatorio'),
@@ -46,8 +49,13 @@ const esquema = z
     if (v.peso_kg && (Number(v.peso_kg) < 30 || Number(v.peso_kg) > 300)) {
       ctx.addIssue({ code: 'custom', message: 'El peso debe estar entre 30 y 300 kg', path: ['peso_kg'] })
     }
-    if (v.talla_cm && (Number(v.talla_cm) < 120 || Number(v.talla_cm) > 230)) {
-      ctx.addIssue({ code: 'custom', message: 'La talla debe estar entre 120 y 230 cm', path: ['talla_cm'] })
+    const talla = Number(v.talla_cm)
+    if (v.talla_cm && (!Number.isInteger(talla) || talla < TALLA_MIN_CM || talla > TALLA_MAX_CM)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `La talla debe registrarse en centímetros enteros, entre ${TALLA_MIN_CM} y ${TALLA_MAX_CM} cm`,
+        path: ['talla_cm'],
+      })
     }
   })
 
@@ -218,7 +226,7 @@ export function Modulo1FormAdulto({ paciente, onGuardado }: Props) {
               </Campo>
 
               <Campo etiqueta="Talla (cm)" error={errors.talla_cm?.message}>
-                <input type="number" min="120" max="230" step="1" {...register('talla_cm')} className={claseInput} />
+                <input type="number" min={TALLA_MIN_CM} max={TALLA_MAX_CM} step="1" {...register('talla_cm')} className={claseInput} />
               </Campo>
 
               <Campo etiqueta="Superficie corporal (ASC)">

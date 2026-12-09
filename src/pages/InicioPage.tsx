@@ -19,13 +19,19 @@ import { useAlertas, type Alerta } from '../hooks/useAlertas'
 import { api } from '../lib/api'
 import { ACTUALIZACION_PERIODICA } from '../lib/clienteConsultas'
 import { hoyIso } from '../lib/fechas'
-import type { GrupoActivo } from '../lib/grupoActivo'
+import { useGrupoActivo, type GrupoActivo } from '../lib/grupoActivo'
 import { fichaCompleta } from '../lib/modulos'
 import type { EstadoModulo, PacienteAdultoResumen, PacienteResumen } from '../types/db'
 
 const estadosDe = (p: PacienteResumen | PacienteAdultoResumen): EstadoModulo[] => [p.estado_m1, p.estado_m2, p.estado_m3, p.estado_m4, p.estado_m5]
 
-type PacienteConGrupo = (PacienteResumen | PacienteAdultoResumen) & { grupo: GrupoActivo }
+type AdultoConFechas = PacienteAdultoResumen & { fechas_cirugia?: string[] }
+type PacienteConGrupo = (PacienteResumen & { grupo: 'pediatricos' }) | (AdultoConFechas & { grupo: 'adultos' })
+
+function fechasDeCirugia(paciente: PacienteConGrupo): string[] {
+  if (paciente.grupo === 'adultos' && paciente.fechas_cirugia) return paciente.fechas_cirugia
+  return paciente.fecha_cirugia ? [paciente.fecha_cirugia] : []
+}
 
 /** Las dos listas completas de pacientes (las mismas que muestran Pediátricos y Adultos), para contar. */
 function usePacientes() {
@@ -33,7 +39,7 @@ function usePacientes() {
   const adultos = useQuery({
     ...ACTUALIZACION_PERIODICA,
     queryKey: ['pacientes-adultos', 'inicio'],
-    queryFn: () => api.get<PacienteAdultoResumen[]>('/pacientes-adultos'),
+    queryFn: () => api.get<AdultoConFechas[]>('/pacientes-adultos?incluirFechas=1'),
   })
   return { pediatricos: pediatricos.data, adultos: adultos.data, cargando: pediatricos.isLoading || adultos.isLoading }
 }
@@ -64,6 +70,7 @@ const claseCampoFecha =
  * cirugía) y una tarjeta por grupo con su avance. */
 export function InicioPage() {
   const { perfil } = useAuth()
+  const { grupoIndicadores } = useGrupoActivo()
   const { pediatricos, adultos, cargando } = usePacientes()
   const alertasPed = useAlertas('pediatricos')
   const alertasAdu = useAlertas('adultos')
@@ -80,15 +87,13 @@ export function InicioPage() {
     ...(adultos ?? []).map((p) => ({ ...p, grupo: 'adultos' as const })),
   ]
   const hayPeriodo = Boolean(periodo.desde || periodo.hasta)
-  // Con un periodo, solo cuentan los pacientes cuya cirugía cae dentro de él.
-  const enPeriodo = hayPeriodo
-    ? todos.filter(
-        (p) => p.fecha_cirugia && (!periodo.desde || p.fecha_cirugia >= periodo.desde) && (!periodo.hasta || p.fecha_cirugia <= periodo.hasta),
-      )
-    : todos
+  const fechaEnPeriodo = (fecha: string) => (!periodo.desde || fecha >= periodo.desde) && (!periodo.hasta || fecha <= periodo.hasta)
+  // Una ficha cuenta una vez entre los pacientes. Cada cirugía fechada cuenta por separado.
+  const enPeriodo = hayPeriodo ? todos.filter((paciente) => fechasDeCirugia(paciente).some(fechaEnPeriodo)) : todos
+  const registradas = todos.flatMap((paciente) => fechasDeCirugia(paciente).map((fecha) => ({ fecha, grupo: paciente.grupo })))
   const mes = hoyIso().slice(0, 7)
-  const delMes = todos.filter((p) => p.fecha_cirugia?.startsWith(mes))
-  const cirugias = hayPeriodo ? enPeriodo : delMes
+  const delMes = registradas.filter(({ fecha }) => fecha.startsWith(mes))
+  const cirugias = hayPeriodo ? registradas.filter(({ fecha }) => fechaEnPeriodo(fecha)) : delMes
   const pendientes = enPeriodo.filter((p) => !fichaCompleta(estadosDe(p)))
   const porGrupo = (lista: { grupo: GrupoActivo }[]) =>
     `${lista.filter((p) => p.grupo === 'pediatricos').length} pediátricos · ${lista.filter((p) => p.grupo === 'adultos').length} adultos`
@@ -231,7 +236,7 @@ export function InicioPage() {
               detalle={vencidas > 0 ? plural(vencidas, 'vencida', 'vencidas') : 'Ninguna vencida'}
             />
           </EnlaceKpi>
-          <EnlaceKpi to="/indicadores">
+          <EnlaceKpi to={`/indicadores?grupo=${grupoIndicadores}`}>
             <TarjetaKpi
               etiquetaDosLineas
               etiqueta={hayPeriodo ? 'Cirugías en el periodo' : 'Cirugías este mes'}

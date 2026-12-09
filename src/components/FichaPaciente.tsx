@@ -35,6 +35,7 @@ interface Props {
   /** Iniciales del paciente, o un ícono para una ficha nueva. */
   avatar: ReactNode
   subtitulo?: ReactNode
+  acciones?: ReactNode
   datos?: DatoFicha[]
   estados: Record<NumeroModulo, EstadoModulo | undefined>
   pestanaActiva: NumeroModulo
@@ -116,6 +117,7 @@ export function FichaPaciente({
   titulo,
   avatar,
   subtitulo,
+  acciones,
   datos,
   estados,
   pestanaActiva,
@@ -128,13 +130,16 @@ export function FichaPaciente({
 
   return (
     <div className="animate-in fade-in-0 slide-in-from-bottom-2 duration-500">
-      <Link
-        to={rutaListado}
-        className="group mb-4 inline-flex items-center gap-1 rounded-md py-0.5 pr-1 text-sm font-medium text-[var(--pabon-azul-oscuro)] outline-none hover:underline focus-visible:ring-3 focus-visible:ring-[var(--pabon-azul-claro)]/40"
-      >
-        <IconoChevronIzquierda className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
-        {etiquetaListado}
-      </Link>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <Link
+          to={rutaListado}
+          className="group inline-flex items-center gap-1 rounded-md py-0.5 pr-1 text-sm font-medium text-[var(--pabon-azul-oscuro)] outline-none hover:underline focus-visible:ring-3 focus-visible:ring-[var(--pabon-azul-claro)]/40"
+        >
+          <IconoChevronIzquierda className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
+          {etiquetaListado}
+        </Link>
+        {acciones}
+      </div>
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[17.5rem_minmax(0,1fr)] xl:gap-6">
         {/* min-w-0: sin esto, la fila de pasos (que en móvil se desliza en horizontal) impone su

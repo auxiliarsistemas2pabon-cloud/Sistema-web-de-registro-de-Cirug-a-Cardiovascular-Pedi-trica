@@ -104,16 +104,24 @@ function ContadorAlertas() {
   )
 }
 
-/** Los dos logos (Clínica Pabón | Centro de Cuidados Cardioneurovasculares), los mismos del inicio de sesión. */
+/** Las dos marcas institucionales con el emblema compacto del centro. */
 function Logos() {
   return (
     <span className="flex items-center gap-3">
-      <img src="/branding/clinica-pabon-logo.png" alt="Clínica Pabón" className="h-9 w-auto flex-none" />
+      <img
+        src={`${import.meta.env.BASE_URL}branding/clinica-pabon-logo.png`}
+        alt="Clínica Pabón"
+        width={337}
+        height={160}
+        className="h-9 w-auto flex-none object-contain"
+      />
       <span aria-hidden className="h-8 w-px flex-none bg-slate-200" />
       <img
-        src="/branding/centro-cardioneurovascular-icono.png"
-        alt=""
-        className="h-10 w-10 flex-none rounded-full shadow-sm ring-1 ring-slate-200"
+        src={`${import.meta.env.BASE_URL}branding/centro-cardioneurovascular-icono.png`}
+        alt="Centro de Cuidados Cardioneurovasculares Pabón"
+        width={730}
+        height={730}
+        className="h-10 w-10 flex-none rounded-full object-contain shadow-sm ring-1 ring-slate-200"
       />
     </span>
   )
@@ -133,6 +141,7 @@ function Marca() {
  * `lg`; en pantallas pequeñas se despliega encima. */
 function BarraLateral({ abierta, cerrar }: { abierta: boolean; cerrar: () => void }) {
   const { perfil } = useAuth()
+  const { grupoIndicadores } = useGrupoActivo()
   return (
     <aside
       id="menu-secciones"
@@ -183,7 +192,7 @@ function BarraLateral({ abierta, cerrar }: { abierta: boolean; cerrar: () => voi
               {grupo.enlaces.map(({ to, etiqueta, icono: Icono }) => (
                 <NavLink
                   key={to}
-                  to={to}
+                  to={to === '/indicadores' ? `${to}?grupo=${grupoIndicadores}` : to}
                   onClick={cerrar}
                   className={({ isActive }) =>
                     `group flex min-h-9 items-center gap-3 rounded-lg px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-3 focus-visible:ring-white/50 ${

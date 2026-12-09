@@ -1,8 +1,8 @@
 import { Router } from 'express'
 import { autenticar } from './auth.mjs'
-import { exigirReautenticacion } from './permisos.mjs'
+import { errorReautenticacion, exigirReautenticacion } from './permisos.mjs'
 import { conTransaccion, pool, una, isoUtc } from './db.mjs'
-import { ErrorApi, asincrono, noAutenticado, noEncontrado, validacion } from './errores.mjs'
+import { asincrono, noAutenticado, noEncontrado, validacion } from './errores.mjs'
 import { registrarEvento } from './auditoria-seguridad.mjs'
 import { rotarSesion } from './sesiones.mjs'
 
@@ -25,9 +25,10 @@ async function cerrar(req, res, otras) {
     // Mismo orden de bloqueos que MFA y cambios de cuenta: usuario, después sesión.
     const u = await una(c, 'SELECT activo FROM usuarios WHERE id = ? FOR UPDATE', [req.usuario.id])
     const actual = await una(c, `SELECT sesion_id, (mfa_verificada_en > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 10 MINUTE)) AS reciente FROM sesiones WHERE token_hash = ? AND usuario_id = ?
-      AND mfa_verificada = true AND expira_en > UTC_TIMESTAMP() AND limite_en > UTC_TIMESTAMP() FOR UPDATE`, [req.sesionHash, req.usuario.id])
+      AND (mfa_verificada = true OR ?) AND expira_en > UTC_TIMESTAMP() AND limite_en > UTC_TIMESTAMP() FOR UPDATE`,
+    [req.sesionHash, req.usuario.id, req.sesionSinAutenticador])
     if (!u?.activo || !actual) throw noAutenticado()
-    if (!actual.reciente) throw new ErrorApi(403, 'REAUTENTICACION_REQUERIDA', 'Confirme su contraseña y doble factor antes de cerrar otras sesiones.')
+    if (!actual.reciente) throw errorReautenticacion()
     if (!otras && actual.sesion_id === req.params.id) throw validacion('Use Cerrar sesión para salir de este equipo.')
     const [r] = await c.query(`DELETE FROM sesiones WHERE usuario_id = ? AND token_hash <> ?${otras ? '' : ' AND sesion_id = ?'}`,
       otras ? [req.usuario.id, req.sesionHash] : [req.usuario.id, req.sesionHash, req.params.id])

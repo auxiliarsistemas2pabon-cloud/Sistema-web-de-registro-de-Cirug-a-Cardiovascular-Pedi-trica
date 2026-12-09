@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { Cargando, MensajeError } from '../components/Estados'
+import { EliminarFichaClinica } from '../components/EliminarFichaClinica'
 import { FichaPaciente, type NumeroModulo } from '../components/FichaPaciente'
 import { IconoAdultos } from '../components/iconos'
 import { SelectorEpisodiosAdulto } from '../components/SelectorEpisodiosAdulto'
@@ -86,6 +87,7 @@ export function PacienteAdultoFichaPage() {
       rutaListado="/adultos"
       etiquetaListado="Pacientes adultos"
       esNuevo={esNuevo}
+      acciones={paciente && !paciente.eliminado && <EliminarFichaClinica grupo="adultos" id={paciente.id} numero={paciente.numero_paciente} />}
       titulo={esNuevo ? 'Nuevo paciente adulto' : (paciente?.nombre_completo ?? '')}
       avatar={esNuevo ? <IconoAdultos className="h-6 w-6" /> : iniciales(paciente?.nombre_completo ?? '?')}
       subtitulo={esNuevo ? 'Completa el Módulo 1 para crear la ficha.' : paciente && `Paciente N° ${paciente.numero_paciente}`}

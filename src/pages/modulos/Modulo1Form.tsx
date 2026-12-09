@@ -12,7 +12,7 @@ import { SelectOpciones } from '../../components/SelectOpciones'
 import { useOpciones } from '../../hooks/useOpciones'
 import { calcularEstadoModulo1 } from '../../lib/completitud'
 import { sinEspecificar, useEsOpcionOtro } from '../../lib/opciones'
-import { formatearEdad, hoyIso } from '../../lib/fechas'
+import { formatearEdadPediatrica, hoyIso } from '../../lib/fechas'
 import { AvisoMismaIdentificacion } from '../../components/AvisoMismaIdentificacion'
 import { formatearNumero, superficieCorporal } from '../../lib/estadisticas'
 import { api, mensajeDe } from '../../lib/api'
@@ -218,7 +218,7 @@ export function Modulo1Form({ paciente, onGuardado }: Props) {
                 <input type="date" max={hoyIso()} {...register('fecha_nacimiento')} className={claseInput} />
               </Campo>
               <Campo etiqueta="Edad">
-                <input disabled value={formatearEdad(fechaNacimiento)} placeholder="Se calcula con la fecha de nacimiento" className={claseInput} />
+                <input disabled value={formatearEdadPediatrica(fechaNacimiento)} placeholder="Se calcula con la fecha de nacimiento" className={claseInput} />
               </Campo>
             </div>
           </SeccionFormulario>

@@ -17,6 +17,7 @@ import {
 import { api, mensajeDe } from '../../lib/api'
 import type { Perfil, Rol } from '../../types/db'
 import { NOMBRES_ROL } from '../../auth/permisos'
+import { useAuth } from '../../auth/AuthProvider'
 
 function usePerfiles() {
   return useQuery({
@@ -31,11 +32,12 @@ function iniciales(nombreCompleto: string) {
 }
 
 export function UsuariosTab() {
+  const { autenticadorRequerido } = useAuth()
   const queryClient = useQueryClient()
   const { data: perfiles, isLoading } = usePerfiles()
   const [mostrarForm, setMostrarForm] = useState(false)
   const [nombre, setNombre] = useState('')
-  const [email, setEmail] = useState('')
+  const [identificador, setIdentificador] = useState('')
   const [password, setPassword] = useState('')
   const [rol, setRol] = useState<Rol>('consulta')
   const [enviando, setEnviando] = useState(false)
@@ -48,9 +50,9 @@ export function UsuariosTab() {
     setError(null)
     setEnviando(true)
     try {
-      await api.post('/admin/usuarios', { email, password, nombre_completo: nombre, rol })
+      await api.post('/admin/usuarios', { email: identificador, password, nombre_completo: nombre, rol })
       setNombre('')
-      setEmail('')
+      setIdentificador('')
       setPassword('')
       setMostrarForm(false)
       queryClient.invalidateQueries({ queryKey: ['perfiles'] })
@@ -115,8 +117,9 @@ export function UsuariosTab() {
             <Campo etiqueta="Nombre completo *">
               <input required value={nombre} onChange={(e) => setNombre(e.target.value)} autoComplete="off" className={claseInput} />
             </Campo>
-            <Campo etiqueta="Correo electrónico *">
-              <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" className={claseInput} />
+            <Campo etiqueta="Usuario o correo electrónico *">
+              <input type="text" required maxLength={255} value={identificador} onChange={(e) => setIdentificador(e.target.value)}
+                autoComplete="off" autoCapitalize="none" spellCheck={false} className={claseInput} />
             </Campo>
             <Campo etiqueta="Contraseña temporal *">
               <input type="password" required minLength={12} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" className={claseInput} />
@@ -129,7 +132,8 @@ export function UsuariosTab() {
             </Campo>
           </div>
           <p className="text-xs text-slate-500">
-            Consulta solo permite leer; registro clínico permite guardar fichas. Administración permite gestionar cuentas, importar, exportar y eliminar. Todas las cuentas deben configurar doble factor.
+            Consulta solo permite leer; registro clínico permite guardar fichas. Administración permite gestionar cuentas, importar, exportar y eliminar.
+            {autenticadorRequerido && ' Todas las cuentas deben configurar doble factor.'}
           </p>
           {error && <MensajeError>{error}</MensajeError>}
           <button type="submit" disabled={enviando} className={claseBotonPrimario}>
@@ -149,9 +153,9 @@ export function UsuariosTab() {
             <thead className="bg-slate-50/70 text-xs uppercase tracking-wide text-slate-500">
               <tr>
                 <th className="px-3 py-2.5 font-semibold">Nombre</th>
-                <th className="px-3 py-2.5 font-semibold">Correo</th>
+                <th className="px-3 py-2.5 font-semibold">Usuario o correo</th>
                 <th className="px-3 py-2.5 font-semibold">Estado</th>
-                <th className="px-3 py-2.5 font-semibold">Permisos y doble factor</th>
+                <th className="px-3 py-2.5 font-semibold">{autenticadorRequerido ? 'Permisos y doble factor' : 'Permisos'}</th>
                 <th className="px-3 py-2.5"></th>
               </tr>
             </thead>
@@ -178,7 +182,7 @@ export function UsuariosTab() {
                       catch (causa) { setErrorLista(mensajeDe(causa)) }
                       void queryClient.invalidateQueries({ queryKey: ['perfiles'] })
                     }}>{Object.entries(NOMBRES_ROL).map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}</select>
-                    <span className="text-xs text-slate-500">{p.mfa_activo ? 'Doble factor activo' : 'Inscripción pendiente'}</span>
+                    {autenticadorRequerido && <span className="text-xs text-slate-500">{p.mfa_activo ? 'Doble factor activo' : 'Inscripción pendiente'}</span>}
                   </td>
                   <td className="px-3 py-2.5 text-right">
                     <button type="button" onClick={() => pedirCambioActivo(p)} className={claseBotonSecundarioCompacto}>

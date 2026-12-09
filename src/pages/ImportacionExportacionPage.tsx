@@ -1,20 +1,16 @@
-import ExcelJS from 'exceljs'
 import { saveAs } from 'file-saver'
 import { useEffect, useState, type ReactNode } from 'react'
-import { claseBotonPrimario, claseBotonSecundario } from '../components/Campo'
+import { Campo, claseBotonPrimario, claseBotonSecundario, claseInput } from '../components/Campo'
+import { useExportacionProtegida } from '../components/ConfirmarExportacion'
 import { EncabezadoPagina } from '../components/EncabezadoPagina'
 import { MensajeAdvertencia, MensajeError, MensajeExito } from '../components/Estados'
 import { Tarjeta } from '../components/Tarjeta'
 import { IconoAdultos, IconoBajar, IconoDocumento, IconoPacientes } from '../components/iconos'
-import { ENCABEZADOS_EXPORTACION, ENCABEZADOS_EXPORTACION_ADULTOS, type ColumnaExportacion } from '../lib/importacion'
-import { api } from '../lib/api'
-import { useGrupoActivo } from '../lib/grupoActivo'
+import { api, consulta } from '../lib/api'
+import { useGrupoActivo, type GrupoActivo } from '../lib/grupoActivo'
 import { escaparCsv } from '../lib/csv'
-
-type FilaExportacion = Record<string, string | number | boolean | null>
-type Encabezados = readonly ColumnaExportacion[]
-
-const TIPOS_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+import { columnasExportacionClinica, valorExportacionClinica, type FilaExportacion } from '../lib/exportacionClinica'
+import { descargarExcelClinico, type HojaClinica } from '../lib/excelMatriz'
 
 /** Casilla grande (tarjeta seleccionable) para elegir un grupo de pacientes. */
 function OpcionGrupo({
@@ -57,42 +53,15 @@ function fechaArchivo(): string {
   return new Date().toLocaleDateString('en-CA')
 }
 
-function prepararHoja(libro: ExcelJS.Workbook, nombre: string, columnas: Encabezados, filas: FilaExportacion[]) {
-  const hoja = libro.addWorksheet(nombre)
-  hoja.addRow(columnas.map(([, etiqueta]) => etiqueta))
-  for (const fila of filas) hoja.addRow(columnas.map(([clave]) => fila[clave] ?? ''))
-  hoja.getRow(1).font = { bold: true }
-  hoja.views = [{ state: 'frozen', ySplit: 1 }]
-  hoja.columns.forEach((columna, indice) => {
-    const etiqueta = columnas[indice]?.[1] ?? ''
-    columna.width = Math.min(Math.max(etiqueta.length + 2, 14), 38)
-  })
-}
-
-/** Agrega la hoja "Datos" (todas las columnas) y una hoja por módulo (1 a 5) de un grupo, con las
- * columnas que ENCABEZADOS_EXPORTACION* marca de ese módulo. Cuando se exportan ambos grupos a la vez,
- * `sufijo` evita nombres de hoja repetidos ("Módulo 1" por partida doble no tendría sentido en un
- * mismo libro); si se exporta un solo grupo, las hojas quedan con el nombre de siempre. */
-function agregarHojasGrupo(libro: ExcelJS.Workbook, filas: FilaExportacion[], encabezados: Encabezados, sufijo: string | null) {
-  const nombre = (base: string) => (sufijo ? `${base} (${sufijo})` : base)
-  prepararHoja(libro, nombre('Datos'), encabezados, filas)
-  for (const modulo of [1, 2, 3, 4, 5] as const) {
-    prepararHoja(libro, nombre(`Módulo ${modulo}`), encabezados.filter(([, , m]) => m === modulo), filas)
+async function obtenerFilas(grupo: GrupoActivo, desde: string, hasta: string) {
+  if (desde && hasta) {
+    const ruta = grupo === 'adultos' ? '/indicadores/adultos/exportar' : '/indicadores/exportar'
+    const { filas } = await api.get<{ filas: FilaExportacion[] }>(`${ruta}${consulta({ desde, hasta })}`)
+    return filas
   }
+  const ruta = grupo === 'adultos' ? '/exportacion/pacientes-adultos' : '/exportacion/pacientes'
+  return api.get<FilaExportacion[]>(ruta)
 }
-
-/**
- * En el archivo descargado el N° de paciente va seguido desde 1, una fila tras otra (pedido del
- * 30-oct): el del sistema tiene huecos (pacientes eliminados o números ya usados) que en una tabla se
- * leen como faltantes. En adultos cada intervención es una fila y cuenta como un paciente más: quien
- * fue operado dos veces aparece dos veces, con dos números (la columna "N° intervención" dice cuál es).
- */
-function numerarDesdeUno(filas: FilaExportacion[]): FilaExportacion[] {
-  return filas.map((fila, i) => ({ ...fila, numero_paciente: i + 1 }))
-}
-
-const obtenerFilasPediatricos = async () => numerarDesdeUno(await api.get<FilaExportacion[]>('/exportacion/pacientes'))
-const obtenerFilasAdultos = async () => numerarDesdeUno(await api.get<FilaExportacion[]>('/exportacion/pacientes-adultos'))
 
 export function ImportacionExportacionPage() {
   // Las casillas se ponen solas según el grupo activo del menú (Pediátricos o Adultos) — no solo
@@ -107,40 +76,37 @@ export function ImportacionExportacionPage() {
     setIncluirPediatricos(grupo === 'pediatricos')
     setIncluirAdultos(grupo === 'adultos')
   }, [grupo])
-  const [exportando, setExportando] = useState(false)
+  const [desde, setDesde] = useState('')
+  const [hasta, setHasta] = useState('')
   const [mensaje, setMensaje] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { descargando, esperandoConfirmacion, errorDescarga, confirmarDescarga, solicitarDescarga } = useExportacionProtegida()
 
   const ningunGrupo = !incluirPediatricos && !incluirAdultos
   const ambosGrupos = incluirPediatricos && incluirAdultos
+  const rangoInvalido = Boolean(desde || hasta) && (!desde || !hasta || desde > hasta)
+  const periodoArchivo = desde && hasta ? `${desde}-a-${hasta}` : fechaArchivo()
+  const exportacionBloqueada = descargando || esperandoConfirmacion
+  const deshabilitarDescarga = exportacionBloqueada || ningunGrupo || rangoInvalido
+
+  function iniciarDescarga(generarArchivo: () => Promise<void>) {
+    setMensaje(null)
+    void solicitarDescarga(generarArchivo)
+  }
 
   async function descargarExcel() {
-    if (ningunGrupo) return
-    setError(null)
-    setMensaje(null)
-    setExportando(true)
-    try {
-      const libro = new ExcelJS.Workbook()
-      const resumen: string[] = []
-      if (incluirPediatricos) {
-        const filas = await obtenerFilasPediatricos()
-        agregarHojasGrupo(libro, filas, ENCABEZADOS_EXPORTACION, ambosGrupos ? 'Pediátricos' : null)
-        resumen.push(`${filas.length} pediátricos`)
-      }
-      if (incluirAdultos) {
-        const filas = await obtenerFilasAdultos()
-        agregarHojasGrupo(libro, filas, ENCABEZADOS_EXPORTACION_ADULTOS, ambosGrupos ? 'Adultos' : null)
-        resumen.push(`${filas.length} adultos`)
-      }
-      const contenido = await libro.xlsx.writeBuffer()
-      const sufijoArchivo = ambosGrupos ? '' : incluirAdultos ? '-adultos' : '-pediatricos'
-      saveAs(new Blob([contenido], { type: TIPOS_XLSX }), `cirugia-cardiovascular${sufijoArchivo}-${fechaArchivo()}.xlsx`)
-      setMensaje(`Se exportaron ${resumen.join(' y ')} pacientes en Excel.`)
-    } catch {
-      setError('No se pudo generar el archivo Excel.')
-    } finally {
-      setExportando(false)
+    const hojas: HojaClinica[] = []
+    if (incluirPediatricos) {
+      const filas = await obtenerFilas('pediatricos', desde, hasta)
+      hojas.push({ nombre: 'Pediatría', grupo: 'pediatricos', filas })
     }
+    if (incluirAdultos) {
+      const filas = await obtenerFilas('adultos', desde, hasta)
+      hojas.push({ nombre: 'Adultos', grupo: 'adultos', filas })
+    }
+    const sufijoArchivo = ambosGrupos ? '' : incluirAdultos ? '-adultos' : '-pediatricos'
+    await descargarExcelClinico(`cirugia-cardiovascular${sufijoArchivo}-${periodoArchivo}.xlsx`, hojas)
+    const resumen = hojas.map(({ nombre, filas }) => `${filas.length} ${filas.length === 1 ? 'fila' : 'filas'} de ${nombre}`)
+    setMensaje(`Excel generado con ${resumen.join(' y ')}.`)
   }
 
   async function descargarCsv() {
@@ -148,25 +114,16 @@ export function ImportacionExportacionPage() {
     // sola tabla plana y pediátricos/adultos no comparten columnas (RACHS-1 vs EuroSCORE, etc.),
     // mezclarlos dejaría la mitad de las columnas vacías según la fila. Para los dos grupos a la
     // vez, Excel sí tiene sentido porque cada uno va en sus propias hojas.
-    if (ningunGrupo || ambosGrupos) return
-    setError(null)
-    setMensaje(null)
-    setExportando(true)
-    try {
-      const filas = incluirAdultos ? await obtenerFilasAdultos() : await obtenerFilasPediatricos()
-      const columnas = incluirAdultos ? ENCABEZADOS_EXPORTACION_ADULTOS : ENCABEZADOS_EXPORTACION
-      const contenido = [
-        columnas.map(([, etiqueta]) => escaparCsv(etiqueta)).join(','),
-        ...filas.map((fila) => columnas.map(([clave]) => escaparCsv(fila[clave])).join(',')),
-      ].join('\r\n')
-      const sufijoArchivo = incluirAdultos ? '-adultos' : '-pediatricos'
-      saveAs(new Blob([`﻿${contenido}`], { type: 'text/csv;charset=utf-8' }), `cirugia-cardiovascular${sufijoArchivo}-${fechaArchivo()}.csv`)
-      setMensaje(`Se exportaron ${filas.length} pacientes ${incluirAdultos ? 'adultos' : 'pediátricos'} en CSV.`)
-    } catch {
-      setError('No se pudo generar el archivo CSV.')
-    } finally {
-      setExportando(false)
-    }
+    const grupoExportado = incluirAdultos ? 'adultos' : 'pediatricos'
+    const filas = await obtenerFilas(grupoExportado, desde, hasta)
+    const columnas = columnasExportacionClinica[grupoExportado]
+    const contenido = [
+      columnas.map(([, etiqueta]) => escaparCsv(etiqueta)).join(','),
+      ...filas.map((fila) => columnas.map(([clave]) => escaparCsv(valorExportacionClinica(clave, fila))).join(',')),
+    ].join('\r\n')
+    const sufijoArchivo = incluirAdultos ? '-adultos' : '-pediatricos'
+    saveAs(new Blob([`﻿${contenido}`], { type: 'text/csv;charset=utf-8' }), `cirugia-cardiovascular${sufijoArchivo}-${periodoArchivo}.csv`)
+    setMensaje(`CSV generado con ${filas.length} ${filas.length === 1 ? 'fila' : 'filas'}.`)
   }
 
   return (
@@ -174,7 +131,7 @@ export function ImportacionExportacionPage() {
       <EncabezadoPagina
         icono={<IconoDocumento className="h-5 w-5" />}
         titulo="Exportar datos"
-        subtitulo="Descarga los pacientes activos y todos sus módulos en Excel o CSV, pediátricos y/o adultos."
+        subtitulo="Descarga los datos de las fichas de Pediatría y Adultos en Excel o CSV."
       />
 
       {/* En pantalla ancha, al lado va qué trae el archivo: antes la tarjeta dejaba un tercio vacío. */}
@@ -182,10 +139,10 @@ export function ImportacionExportacionPage() {
       <div className="space-y-6">
         <Tarjeta titulo="Exportar registros" icono={<IconoBajar />}>
           <p className="text-sm text-slate-500">
-            Incluye pacientes activos y todos sus módulos: una hoja plana con todo y una hoja adicional por cada módulo (1 a 5).
+            El Excel reúne los datos clínicos en una hoja por grupo.
           </p>
 
-          <fieldset className="mt-5">
+          <fieldset className="mt-5" disabled={exportacionBloqueada}>
             <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">¿Qué pacientes exportar?</legend>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <OpcionGrupo
@@ -210,14 +167,27 @@ export function ImportacionExportacionPage() {
             </div>
           )}
 
+          <fieldset className="mt-5" disabled={exportacionBloqueada}>
+            <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Fecha de cirugía</legend>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Campo etiqueta="Desde"><input type="date" className={claseInput} value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} /></Campo>
+              <Campo etiqueta="Hasta"><input type="date" className={claseInput} value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} /></Campo>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">
+              {rangoInvalido ? 'Complete las dos fechas y asegúrese de que Desde sea anterior o igual a Hasta.' : 'Deje ambas fechas vacías para exportar todos los registros activos.'}
+            </p>
+          </fieldset>
+
+          {confirmarDescarga && <div className="mt-5">{confirmarDescarga}</div>}
+
           <div className="mt-5 flex flex-wrap gap-3 border-t border-slate-100 pt-5">
-            <button type="button" onClick={() => void descargarExcel()} disabled={exportando || ningunGrupo} className={claseBotonPrimario}>
-              <IconoBajar className="h-4 w-4" /> {exportando ? 'Generando…' : 'Descargar Excel'}
+            <button type="button" onClick={() => iniciarDescarga(descargarExcel)} disabled={deshabilitarDescarga} className={claseBotonPrimario}>
+              <IconoBajar className="h-4 w-4" /> {descargando ? 'Generando…' : 'Descargar Excel'}
             </button>
             <button
               type="button"
-              onClick={() => void descargarCsv()}
-              disabled={exportando || ningunGrupo || ambosGrupos}
+              onClick={() => iniciarDescarga(descargarCsv)}
+              disabled={deshabilitarDescarga || ambosGrupos}
               title={ambosGrupos ? 'El CSV es una sola tabla: elija solo pediátricos o solo adultos (o use Excel para los dos).' : undefined}
               className={claseBotonSecundario}
             >
@@ -232,7 +202,7 @@ export function ImportacionExportacionPage() {
         </Tarjeta>
 
         {mensaje && <MensajeExito>{mensaje}</MensajeExito>}
-        {error && <MensajeError>{error}</MensajeError>}
+        {errorDescarga && <MensajeError>{errorDescarga}</MensajeError>}
       </div>
 
       <Tarjeta titulo="Qué trae el archivo" icono={<IconoDocumento />}>
@@ -252,10 +222,8 @@ export function ImportacionExportacionPage() {
   )
 }
 
-/** Lo que conviene saber del archivo antes de abrirlo (pedidos del 29 y 30-oct). */
 const CONTENIDO_ARCHIVO: [titulo: string, texto: string][] = [
-  ['Hojas', 'En Excel, una hoja "Datos" con todas las columnas y una por cada módulo (1 a 5). El CSV es una sola tabla.'],
-  ['Una fila por cirugía', 'Un paciente que reingresó y se operó otra vez aparece en otra fila, como paciente aparte.'],
-  ['N° de paciente', 'Va seguido desde 1 en el archivo. Para ubicar a alguien en la aplicación, use la columna Identificación.'],
-  ['Solo pacientes activos', 'Los pacientes eliminados no se exportan.'],
+  ['Datos clínicos', 'Incluye los datos de la ficha y las especificaciones junto al dato al que corresponden.'],
+  ['Cirugías', 'Cada intervención se muestra en su propia fila con el número original de paciente.'],
+  ['Solo fichas activas', 'La descarga incluye los registros activos que coinciden con el periodo elegido.'],
 ]

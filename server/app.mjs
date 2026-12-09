@@ -13,7 +13,7 @@ import { rutasImportaciones } from './rutas-importaciones.mjs'
 import { rutasPacientes } from './rutas-pacientes.mjs'
 import { rutasPacientesAdultos } from './rutas-pacientes-adultos.mjs'
 import { protegerDestino, protegerPeticion, saludSoloLocal } from './seguridad.mjs'
-import { exigirReautenticacion, exigirRoles, permisosClinicos } from './permisos.mjs'
+import { exigirReautenticacion, exigirReautenticacionAdministrativa, exigirRoles, permisosClinicos } from './permisos.mjs'
 import { auditarAcceso } from './auditoria-seguridad.mjs'
 import { rutasSesiones } from './rutas-sesiones.mjs'
 import { cuerpoSeguro, validarConsulta } from './entradas.mjs'
@@ -65,7 +65,7 @@ app.use('/api/alertas', autenticar, auditarAcceso(), rutasAlertas)
 app.use('/api/indicadores', autenticar, auditarAcceso(), rutasIndicadores)
 app.use('/api/exportacion', autenticar, exigirRoles('administrador'), exigirReautenticacion, auditarAcceso('exportacion_solicitada'), rutasExportacion)
 app.use('/api/importaciones', autenticar, exigirRoles('administrador'), exigirReautenticacion, auditarAcceso('importacion_solicitada'), express.json({ limit: '15mb', inflate:false }), cuerpoSeguro, rutasImportaciones)
-app.use('/api/admin', autenticar, exigirRoles('administrador'), auditarAcceso('administracion_solicitada'), json, rutasAdmin)
+app.use('/api/admin', autenticar, exigirRoles('administrador'), exigirReautenticacionAdministrativa, auditarAcceso('administracion_solicitada'), json, rutasAdmin)
 app.use('/api', (_req, _res, next) => next(new ErrorApi(404, 'NO_ENCONTRADO', 'Ruta no encontrada.')))
 
 // En producción el mismo servidor entrega la aplicación compilada (npm run build).

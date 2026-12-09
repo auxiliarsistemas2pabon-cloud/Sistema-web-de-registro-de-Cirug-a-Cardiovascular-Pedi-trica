@@ -3,6 +3,7 @@ import { EncabezadoPagina } from '../components/EncabezadoPagina'
 import { Tarjeta } from '../components/Tarjeta'
 import { IconoEngranaje, IconoEscudo, IconoLista, IconoUsuarios } from '../components/iconos'
 import { AuditoriaTab } from './administracion/AuditoriaTab'
+import { FichasEliminadasTab } from './administracion/FichasEliminadasTab'
 import { ListasTab } from './administracion/ListasTab'
 import { UsuariosTab } from './administracion/UsuariosTab'
 import { SeguridadTab } from './administracion/SeguridadTab'
@@ -11,6 +12,7 @@ const PESTANAS = [
   { clave: 'seguridad', etiqueta: 'Seguridad', icono: <IconoEscudo /> },
   { clave: 'usuarios', etiqueta: 'Usuarios', icono: <IconoUsuarios /> },
   { clave: 'listas', etiqueta: 'Listas', icono: <IconoLista /> },
+  { clave: 'fichas-eliminadas', etiqueta: 'Fichas eliminadas', icono: <IconoLista /> },
   { clave: 'auditoria', etiqueta: 'Auditoría', icono: <IconoEscudo /> },
 ] as const
 
@@ -27,7 +29,7 @@ export function AdministracionPage() {
         subtitulo="Usuarios, listas desplegables y el historial de auditoría."
       />
 
-      <div className="mb-4 flex gap-1 rounded-lg bg-slate-100 p-1 sm:inline-flex">
+      <div className="mb-4 flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1 sm:inline-flex">
         {PESTANAS.map((p) => (
           <button
             key={p.clave}
@@ -48,6 +50,7 @@ export function AdministracionPage() {
           {pestana === 'usuarios' && <UsuariosTab />}
           {pestana === 'seguridad' && <SeguridadTab />}
           {pestana === 'listas' && <ListasTab />}
+          {pestana === 'fichas-eliminadas' && <FichasEliminadasTab />}
           {pestana === 'auditoria' && <AuditoriaTab />}
         </div>
       </Tarjeta>

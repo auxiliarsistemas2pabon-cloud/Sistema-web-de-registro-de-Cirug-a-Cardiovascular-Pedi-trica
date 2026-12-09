@@ -19,7 +19,7 @@ function trazoEcg(tramos: number): string {
 
 export function LoginPage() {
   const { perfil, paso, cargando, iniciarSesion } = useAuth()
-  const [email, setEmail] = useState('')
+  const [identificador, setIdentificador] = useState('')
   const [password, setPassword] = useState('')
   const [mostrarPassword, setMostrarPassword] = useState(false)
   const [bloqMayusculas, setBloqMayusculas] = useState(false)
@@ -40,7 +40,7 @@ export function LoginPage() {
     setError(null)
     setEnviando(true)
     try {
-      await iniciarSesion(email, password)
+      await iniciarSesion(identificador, password)
     } catch (causa) {
       setError(causa instanceof ErrorApi ? causa.message : 'No se pudo iniciar sesión. Intente de nuevo.')
     } finally {
@@ -75,12 +75,20 @@ export function LoginPage() {
           ilustración) para que el formulario de acceso quede a la vista sin tener que desplazarse. */}
       <div className="animate-in fade-in-0 slide-in-from-left-6 relative z-10 flex w-full min-w-0 max-w-xl flex-col items-center gap-6 text-center sm:gap-10 text-white duration-700 lg:max-w-3xl lg:flex-1 lg:items-start lg:justify-between lg:gap-0 lg:py-2 lg:text-left">
         <div className="inline-flex w-fit items-center gap-3 rounded-xl bg-white px-4 py-3 shadow-lg sm:gap-4 sm:px-5 sm:py-4">
-          <img src="/branding/clinica-pabon-logo.png" alt="Clínica Pabón" className="h-9 w-auto sm:h-11" />
-          <span className="h-8 w-px bg-slate-200 sm:h-9" />
           <img
-            src="/branding/centro-cardioneurovascular.png"
+            src={`${import.meta.env.BASE_URL}branding/clinica-pabon-logo.png`}
+            alt="Clínica Pabón"
+            width={337}
+            height={160}
+            className="h-9 w-auto object-contain sm:h-11"
+          />
+          <span aria-hidden className="h-8 w-px flex-none bg-slate-200 sm:h-9" />
+          <img
+            src={`${import.meta.env.BASE_URL}branding/centro-cardioneurovascular.png`}
             alt="Centro de Cuidados Cardioneurovasculares Pabón S.A.S."
-            className="h-9 w-auto sm:h-11"
+            width={2096}
+            height={856}
+            className="h-9 w-auto object-contain sm:h-11"
           />
         </div>
 
@@ -125,7 +133,7 @@ export function LoginPage() {
           <h2 className="text-xl font-bold text-slate-900">Iniciar sesión</h2>
           <p className="mt-1 mb-6 text-sm text-slate-500">Ingresa tus credenciales de acceso</p>
 
-          <label className="mb-1 block text-sm font-medium text-slate-700">Correo electrónico</label>
+          <label htmlFor="identificador-acceso" className="mb-1 block text-sm font-medium text-slate-700">Usuario o correo electrónico</label>
           <div className="group relative mb-4">
             <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 transition-colors group-focus-within:text-[var(--pabon-azul-oscuro)]">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-5 w-5">
@@ -134,12 +142,15 @@ export function LoginPage() {
               </svg>
             </span>
             <input
-              type="email"
+              id="identificador-acceso"
+              type="text"
               required
+              maxLength={255}
               autoComplete="username"
-              placeholder="correo@ejemplo.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              autoCapitalize="none"
+              spellCheck={false}
+              value={identificador}
+              onChange={(e) => setIdentificador(e.target.value)}
               className="w-full rounded-lg border border-transparent bg-sky-50 py-2.5 pl-10 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[var(--pabon-azul-oscuro)] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[var(--pabon-azul-claro)]/30"
             />
           </div>
