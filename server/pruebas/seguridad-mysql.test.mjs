@@ -89,6 +89,23 @@ test('consulta y registro no pueden administrar, importar, exportar ni eliminar 
   }
 })
 
+test('el alta acepta usuario numérico y el ingreso conserva sus ceros iniciales', async () => {
+  const admin = await usuario('administrador'), sesion = await entrar(admin)
+  const email = '0001234567', password = `Prueba1!${randomBytes(16).toString('hex')}`
+  const alta = await pedir('/admin/usuarios', { method: 'POST', cookie: sesion.cookie,
+    body: { email, password, nombre_completo: 'Cuenta numérica ficticia' } })
+  assert.equal(alta.status, 201)
+
+  const sinCeros = await pedir('/auth/login', { method: 'POST', body: { email: '1234567', password } })
+  assert.equal(sinCeros.status, 401)
+  const ingreso = await pedir('/auth/login', { method: 'POST', body: { email, password } })
+  assert.equal(ingreso.status, 200)
+  assert.equal(ingreso.datos.perfil.email, email)
+  assert.equal(ingreso.datos.perfil.rol, 'consulta')
+  assert.equal(ingreso.datos.paso, 'clave')
+  assert.equal((await pedir('/pacientes', { cookie: ingreso.cookie })).status, 403)
+})
+
 test('administración exige reautenticación reciente y conserva un último administrador ante concurrencia', async () => {
   // El administrador inicial se desactiva solo en esta base temporal.
   const a = await usuario('administrador'), b = await usuario('administrador')

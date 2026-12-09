@@ -14,6 +14,7 @@ mkdirSync(directorio, { recursive: true, mode: 0o700 })
 const archivo = resolve(directorio, `mysql-test-${identificador}.env`)
 const password = randomBytes(32).toString('hex')
 const probarTls = process.argv[2] === 'tls'
+const probarSoloContrasena = process.argv[2] === 'password'
 writeFileSync(archivo, `MYSQL_ROOT_PASSWORD=${password}\nMYSQL_ROOT_HOST=%\nMYSQL_DATABASE=cardio_pruebas\n`, { mode: 0o600, flag: 'wx' })
 const docker = (argumentos) => execFileSync('docker', argumentos, { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 let pool, servidor, iniciado = false
@@ -25,8 +26,10 @@ try {
   const puerto = info.NetworkSettings.Ports['3306/tcp'][0].HostPort
   Object.assign(process.env, { DB_HOST: '127.0.0.1', DB_PORT: puerto, DB_USER: 'root', DB_PASSWORD: password, DB_NAME: 'cardio_pruebas',
     NODE_ENV: 'development', LOCAL_HTTPS: String(probarTls), TRUST_PROXY: '0', SECURITY_TEST_DB: '1',
+    AUTHENTICATOR_ENABLED: String(!probarSoloContrasena), LOCAL_PASSWORD_LOGIN: 'false',
     MFA_ENCRYPTION_KEY: randomBytes(32).toString('hex'), RUN_MIGRATIONS: 'false', LOGIN_IP_LIMIT: '120',
-    INITIAL_ADMIN_EMAIL: 'admin@example.test', INITIAL_ADMIN_PASSWORD: 'PruebaSegura123', INITIAL_ADMIN_NAME: 'Prueba' })
+    INITIAL_ADMIN_USERNAME: '', INITIAL_ADMIN_EMAIL: 'admin@example.test',
+    INITIAL_ADMIN_PASSWORD: 'PruebaSegura123', INITIAL_ADMIN_NAME: 'Prueba' })
   const { default: mysql } = await import('mysql2/promise')
   for (let i = 0; i < 60; i++) {
     try {
@@ -56,6 +59,7 @@ try {
   }
   const archivos = process.argv[2] === 'browser' ? ['server/pruebas/navegador-seguridad.test.mjs']
     : process.argv[2] === 'load' ? ['server/pruebas/carga.test.mjs']
+    : probarSoloContrasena ? ['server/pruebas/autenticador-opcional.test.mjs']
     : ['server/pruebas/seguridad-mysql.test.mjs', 'server/pruebas/api.test.mjs', 'server/pruebas/importaciones.test.mjs', 'server/pruebas/sesiones.test.mjs', 'server/pruebas/permisos-rutas.test.mjs', 'server/pruebas/navegador-seguridad.test.mjs']
   const pruebas = spawn(process.execPath, ['--test', '--test-concurrency=1', ...archivos], { env: process.env, windowsHide: true, stdio: 'inherit' })
   const [codigo] = await once(pruebas, 'exit')

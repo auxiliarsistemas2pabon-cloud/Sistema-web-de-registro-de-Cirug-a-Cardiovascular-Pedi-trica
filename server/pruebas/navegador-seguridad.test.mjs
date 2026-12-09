@@ -9,8 +9,8 @@ const { pool } = await import('../db.mjs')
 const { nuevoTotp, cifrarSecreto, crearRecuperacion } = await import('../mfa.mjs')
 after(async () => pool.end())
 const base = process.env.API_URL
-async function crearCuenta(pendiente = false) {
-  const id = randomUUID(), email = `${id}@example.test`, secreto = nuevoTotp(email).secret.base32, codigos = crearRecuperacion()
+async function crearCuenta(pendiente = false, identificador) {
+  const id = randomUUID(), email = identificador ?? `${id}@example.test`, secreto = nuevoTotp(email).secret.base32, codigos = crearRecuperacion()
   await pool.query("INSERT INTO usuarios (id, email, nombre_completo, password_hash, rol, clave_temporal, mfa_secret) VALUES (?, ?, 'Prueba navegador', ?, 'administrador', ?, ?)",
     [id, email, await bcrypt.hash('PruebaSegura123', 4), pendiente, pendiente ? null : cifrarSecreto(secreto)])
   if(!pendiente)await pool.query('UPDATE usuarios SET mfa_recuperacion=? WHERE id=?',[JSON.stringify(codigos.hashes),id])
@@ -18,7 +18,7 @@ async function crearCuenta(pendiente = false) {
 }
 async function formularioLogin(pagina, email) {
   await Promise.all([pagina.waitForResponse((r) => r.url().endsWith('/api/auth/me')), pagina.goto(`${base}/login`)])
-  await pagina.locator('input[type="email"]').fill(email)
+  await pagina.getByLabel('Usuario o correo electrónico').fill(email)
   await pagina.locator('input[autocomplete="current-password"]').fill('PruebaSegura123')
   await pagina.getByRole('button', { name: 'Entrar', exact: true }).click()
 }
@@ -83,8 +83,8 @@ test('MFA, cookie HttpOnly, cierre entre pestañas y reintento sin conexión fun
     assert.deepEqual(errores, [])
   } finally { await navegador.close() }
 })
-test('el primer ingreso completa el cambio de clave y la inscripción MFA desde la interfaz', async () => {
-  const cuenta = await crearCuenta(true), navegador = await chromium.launch({ headless: true })
+test('el primer ingreso con usuario numérico completa el cambio de clave y la inscripción MFA', async () => {
+  const cuenta = await crearCuenta(true, '0012345678'), navegador = await chromium.launch({ headless: true })
   try {
     const contexto = await navegador.newContext(); contexto.setDefaultTimeout(12_000)
     const pagina = await contexto.newPage()

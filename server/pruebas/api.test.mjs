@@ -275,6 +275,7 @@ describe('API cirugía cardiovascular pediátrica', () => {
     // Las tasas mensuales suman las mismas cirugías que el total.
     assert.equal(i.tasas_por_mes.reduce((suma, m) => suma + m.total_cirugias, 0), i.resumen.total_cirugias)
     assert.ok(i.tasas_por_mes.every((m) => /^\d{4}-\d{2}$/.test(m.mes)))
+    assert.ok(i.procedimiento_por_mes.filas.some((f) => f.tipo === 'Cirugía de coartación de aorta' && f.por_mes['2023-06'] > 0))
     // Las distribuciones por rango traen todos los rangos (también los vacíos) y suman el total de cirugías.
     const sumaPeso = i.por_peso.reduce((suma, r) => suma + r.total_cirugias, 0)
     assert.equal(sumaPeso, i.resumen.total_cirugias)
@@ -314,6 +315,147 @@ describe('API cirugía cardiovascular pediátrica', () => {
     assert.ok(exportados.every((f) => 'nombre_completo' in f && 'procedimiento_1' in f && 'dias_uci' in f))
   })
 
+  it('adultos: guarda 104 cm y valida tallas enteras entre 90 y 300 cm', async () => {
+    const paciente = { nombre_completo: 'Paciente de prueba de talla', identificacion: `82${sufijo}`, fecha_nacimiento: '1970-03-01' }
+    const creado = await api('POST', '/pacientes-adultos', { token: admin, cuerpo: { ...paciente, talla_cm: 104 } })
+    assert.equal(creado.estado, 201, JSON.stringify(creado.datos))
+    const ruta = `/pacientes-adultos/${creado.datos.id}`
+    assert.equal((await api('GET', ruta, { token: admin })).datos.talla_cm, 104)
+
+    for (const talla_cm of [90, 300, 104]) {
+      const guardado = await api('PUT', ruta, { token: admin, cuerpo: { ...paciente, talla_cm } })
+      assert.equal(guardado.estado, 200, JSON.stringify(guardado.datos))
+      assert.equal((await api('GET', ruta, { token: admin })).datos.talla_cm, talla_cm)
+    }
+
+    for (const talla_cm of [89, 301, 104.5]) {
+      const rechazado = await api('PUT', ruta, { token: admin, cuerpo: { ...paciente, talla_cm } })
+      assert.equal(rechazado.estado, 400, JSON.stringify(rechazado.datos))
+      assert.ok(rechazado.datos.error.campos.talla_cm)
+    }
+  })
+
+  it('adultos: cuenta los procedimientos de cada intervención en su mes y agrupa los reemplazos valvulares', async () => {
+    const nuevo = await api('POST', '/pacientes-adultos', {
+      token: admin,
+      cuerpo: { nombre_completo: `Paciente Prueba ${sufijo}`, identificacion: `81${sufijo}`, fecha_nacimiento: '1970-03-01', estado_modulo: 'completo' },
+    })
+    assert.equal(nuevo.estado, 201, JSON.stringify(nuevo.datos))
+    const ruta = `/pacientes-adultos/${nuevo.datos.id}/episodios`
+    const [primera] = (await api('GET', ruta, { token: admin })).datos
+    const otra = await api('POST', ruta, { token: admin })
+    assert.equal(otra.estado, 201, JSON.stringify(otra.datos))
+
+    const aortico = 'Reemplazo valvular aórtico'
+    const mitral = 'Reemplazo valvular mitral'
+    const revascularizacion = 'Revascularización coronaria'
+    for (const [episodioId, fecha_cirugia, tipos] of [
+      [primera.id, '2024-11-28', [aortico, mitral, revascularizacion]],
+      [otra.datos.id, '2025-01-02', [revascularizacion]],
+    ]) {
+      const procedimiento_ids = tipos.map((tipo) => porValor('PROCEDIMIENTOS_ADULTO', tipo))
+      const guardada = await api('PUT', `${ruta}/${episodioId}/cirugia`, { token: admin, cuerpo: { fecha_cirugia, procedimiento_ids } })
+      assert.equal(guardada.estado, 200, JSON.stringify(guardada.datos))
+    }
+
+    const consulta = '/indicadores/adultos?desde=2024-11-28&hasta=2025-01-02'
+    const resultados = await api('GET', consulta, { token: admin })
+    assert.equal(resultados.estado, 200)
+    const mensual = resultados.datos.procedimiento_por_mes
+    assert.deepEqual(mensual.meses, ['2024-11', '2025-01'])
+    assert.deepEqual(mensual.cirugias_por_mes, { '2024-11': 1, '2025-01': 1 })
+    assert.deepEqual(mensual.reemplazos_valvulares_por_mes, { '2024-11': 1 })
+    assert.deepEqual(mensual.filas, [
+      { tipo: revascularizacion, total: 2, por_mes: { '2024-11': 1, '2025-01': 1 } },
+      { tipo: aortico, total: 1, por_mes: { '2024-11': 1 } },
+      { tipo: mitral, total: 1, por_mes: { '2024-11': 1 } },
+    ])
+
+    const filtros = encodeURIComponent(JSON.stringify([{ campo: 'mes', valor: '2025-01' }]))
+    const filtrado = await api('GET', `${consulta}&filtros=${filtros}`, { token: admin })
+    assert.equal(filtrado.estado, 200)
+    assert.deepEqual(filtrado.datos.procedimiento_por_mes, {
+      meses: ['2025-01'],
+      cirugias_por_mes: { '2025-01': 1 },
+      filas: [{ tipo: revascularizacion, total: 1, por_mes: { '2025-01': 1 } }],
+      reemplazos_valvulares_por_mes: {},
+    })
+  })
+
+  it('adultos: ordena la matriz y su exportación por fecha, ficha e intervención', async () => {
+    const paciente = { nombre_completo: `Paciente de prueba ${sufijo}`, identificacion: `83${sufijo}`, fecha_nacimiento: '1970-03-01' }
+    const primeraFicha = await api('POST', '/pacientes-adultos', { token: admin, cuerpo: paciente })
+    const segundaFicha = await api('POST', '/pacientes-adultos', { token: admin, cuerpo: paciente })
+    assert.equal(primeraFicha.estado, 201)
+    assert.equal(segundaFicha.estado, 201)
+    const rutaPrimera = `/pacientes-adultos/${primeraFicha.datos.id}/episodios`
+    const rutaSegunda = `/pacientes-adultos/${segundaFicha.datos.id}/episodios`
+    const [primeraIntervencion] = (await api('GET', rutaPrimera, { token: admin })).datos
+    const [intervencionSegundaFicha] = (await api('GET', rutaSegunda, { token: admin })).datos
+    const segundaIntervencion = await api('POST', rutaPrimera, { token: admin })
+    assert.equal(segundaIntervencion.estado, 201)
+    const terceraIntervencion = await api('POST', rutaPrimera, { token: admin })
+    assert.equal(terceraIntervencion.estado, 201)
+
+    // Las cirugías del mismo día se ordenan por ficha y, dentro de una ficha, por intervención.
+    const fechaReciente = '2025-02-12'
+    const fechaAnterior = '2025-02-10'
+    const cirugias = []
+    const procedimiento = porValor('PROCEDIMIENTOS_ADULTO', 'Revascularización coronaria')
+    for (const [ruta, id, fecha_cirugia] of [
+      [rutaPrimera, primeraIntervencion.id, fechaReciente],
+      [rutaPrimera, segundaIntervencion.datos.id, fechaAnterior],
+      [rutaPrimera, terceraIntervencion.datos.id, fechaAnterior],
+      [rutaSegunda, intervencionSegundaFicha.id, fechaAnterior],
+    ]) {
+      const guardada = await api('PUT', `${ruta}/${id}/cirugia`, { token: admin, cuerpo: { fecha_cirugia, procedimiento_ids: [procedimiento] } })
+      assert.equal(guardada.estado, 200, JSON.stringify(guardada.datos))
+      cirugias.push(guardada.datos.id)
+    }
+
+    const periodo = '?desde=2025-02-10&hasta=2025-02-12'
+    const resumen = await api('GET', `/indicadores/adultos${periodo}`, { token: admin })
+    assert.equal(resumen.estado, 200)
+    assert.equal(resumen.datos.resumen.total_cirugias, 4)
+    const matriz = await api('GET', `/indicadores/adultos/pacientes${periodo}`, { token: admin })
+    assert.equal(matriz.estado, 200)
+    const filas = matriz.datos.pacientes
+    const ordenEsperado = [cirugias[1], cirugias[2], cirugias[3], cirugias[0]]
+    assert.deepEqual(filas.map((fila) => fila.cirugia_id), ordenEsperado)
+    assert.deepEqual(filas.map((fila) => fila.numero_episodio), [2, 3, 1, 1])
+    assert.deepEqual(filas.map((fila) => fila.fecha_cirugia), [fechaAnterior, fechaAnterior, fechaAnterior, fechaReciente])
+    assert.equal(filas[0].numero_paciente, filas[1].numero_paciente)
+    assert.ok(filas[1].numero_paciente < filas[2].numero_paciente)
+    assert.ok(filas.every((fila) => fila.identificacion === paciente.identificacion))
+
+    const exportacion = await api('GET', `/indicadores/adultos/exportar${periodo}`, { token: admin })
+    assert.equal(exportacion.estado, 200)
+    assert.deepEqual(exportacion.datos.filas.map((fila) => fila.cirugia_id), ordenEsperado)
+  })
+
+  it('pediatría: ordena la matriz y su exportación por fecha y ficha', async () => {
+    const cirugias = []
+    for (const [indice, fecha_cirugia] of ['2025-02-12', '2025-02-10', '2025-02-10'].entries()) {
+      const ficha = await api('POST', '/pacientes', {
+        token: admin,
+        cuerpo: { nombre_completo: `Paciente de prueba ${sufijo}`, identificacion: `84${indice}${sufijo}`, fecha_nacimiento: '2023-01-10', sin_telefono: true },
+      })
+      assert.equal(ficha.estado, 201)
+      const guardada = await api('PUT', `/pacientes/${ficha.datos.id}/cirugia`, { token: admin, cuerpo: { fecha_cirugia } })
+      assert.equal(guardada.estado, 200)
+      cirugias.push(guardada.datos.id)
+    }
+
+    const periodo = '?desde=2025-02-10&hasta=2025-02-12'
+    const matriz = await api('GET', `/indicadores/pacientes${periodo}`, { token: admin })
+    assert.equal(matriz.estado, 200)
+    const ordenEsperado = [cirugias[1], cirugias[2], cirugias[0]]
+    assert.deepEqual(matriz.datos.pacientes.map((fila) => fila.cirugia_id), ordenEsperado)
+    const exportacion = await api('GET', `/indicadores/exportar${periodo}`, { token: admin })
+    assert.equal(exportacion.estado, 200)
+    assert.deepEqual(exportacion.datos.filas.map((fila) => fila.cirugia_id), ordenEsperado)
+  })
+
   it('adultos: la fecha de la llamada de los 15 días solo va si la llamada se hizo, y no puede ser futura', async () => {
     const r = await api('POST', '/pacientes-adultos', {
       token: admin,
@@ -338,6 +480,55 @@ describe('API cirugía cardiovascular pediátrica', () => {
     const resumen = (await api('GET', `/pacientes-adultos/${r.datos.id}/resumen`, { token: admin })).datos
     assert.equal(resumen.dias_uci, 3)
     assert.equal(resumen.dias_hospitalizacion_posqx, 7)
+  })
+
+  it('traslado a intermedio distingue una fecha, N/A confirmado y un dato sin registrar en ambos grupos', async () => {
+    const muerte = porCodigo('CONDICION_SALIDA', 'MUERTE')
+    const periodo = '?desde=2024-11-15&hasta=2024-11-15'
+    const postoperatorio = { condicion_salida_id: muerte, fecha_salida: '2024-11-19' }
+    for (const [adulto, grupo, nacimiento, prefijo] of [
+      [false, 'pacientes', '2019-10-24', '201'], [true, 'pacientes-adultos', '1984-10-24', '202'],
+    ]) {
+      const paciente = await api('POST', `/${grupo}`, {
+        token: admin,
+        cuerpo: { identificacion: prefijo + sufijo, nombre_completo: 'Paciente de prueba de traslado', fecha_nacimiento: nacimiento, sin_telefono: true },
+      })
+      assert.equal(paciente.estado, 201)
+      let ruta = `/${grupo}/${paciente.datos.id}`
+      if (adulto) {
+        const [episodio] = (await api('GET', `${ruta}/episodios`, { token: admin })).datos
+        ruta += `/episodios/${episodio.id}`
+      }
+      const cirugia = await api('PUT', `${ruta}/cirugia`, { token: admin, cuerpo: { fecha_cirugia: '2024-11-15' } })
+      assert.equal(cirugia.estado, 200)
+      const guardar = (cambios) => api('PUT', `${ruta}/postoperatorio`, { token: admin, cuerpo: { ...postoperatorio, ...cambios } })
+      const cargar = async () => (await api('GET', `${ruta}/postoperatorio`, { token: admin })).datos
+      assert.equal((await guardar({})).estado, 200)
+      assert.equal((await cargar()).traslado_intermedio_no_aplica, false)
+
+      assert.equal((await guardar({ fecha_traslado_intermedio: '2024-11-16' })).estado, 200)
+      assert.equal((await cargar()).fecha_traslado_intermedio, '2024-11-16')
+      assert.equal((await guardar({ fecha_traslado_intermedio: '2024-11-16', traslado_intermedio_no_aplica: true })).estado, 400)
+      assert.equal((await cargar()).fecha_traslado_intermedio, '2024-11-16')
+
+      assert.equal((await guardar({ traslado_intermedio_no_aplica: true })).estado, 200)
+      assert.equal((await guardar({})).estado, 200)
+      assert.equal((await cargar()).traslado_intermedio_no_aplica, true)
+      assert.equal((await cargar()).fecha_traslado_intermedio, null)
+      const indicadores = adulto ? '/indicadores/adultos' : '/indicadores'
+      const detalle = (await api('GET', `${indicadores}/pacientes/${cirugia.datos.id}`, { token: admin })).datos
+      assert.equal(detalle.traslado_intermedio_no_aplica, true)
+      assert.equal(detalle.dias_uci, 4)
+      const exportacion = (await api('GET', `${indicadores}/exportar${periodo}`, { token: admin })).datos
+      const fila = exportacion.filas.find(({ cirugia_id }) => cirugia_id === cirugia.datos.id)
+      assert.equal(fila.fecha_traslado_intermedio, 'N/A')
+      assert.equal(Boolean(fila.seguimiento_no_aplica), true)
+      assert.equal(fila.traslado_intermedio_no_aplica, undefined)
+
+      assert.equal((await guardar({ fecha_traslado_intermedio: '2024-11-16' })).estado, 200)
+      assert.equal((await cargar()).traslado_intermedio_no_aplica, false)
+      assert.equal((await cargar()).fecha_traslado_intermedio, '2024-11-16')
+    }
   })
 
   it('protege el código de las opciones al editar listas', async () => {

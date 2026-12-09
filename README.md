@@ -16,7 +16,11 @@ Las [sesiones abiertas y controles automáticos](docs/controles-automaticos.md) 
 2. Ejecute `npm run server` desde esta carpeta si el servidor aún no está activo.
 3. Abra **https://localhost:3443**. El servicio y MySQL escuchan exclusivamente en `127.0.0.1`.
 
-Al primer ingreso después de esta actualización deberá cambiar su contraseña y configurar una aplicación autenticadora. Los códigos de recuperación se muestran una sola vez: guárdelos fuera del sistema, en su gestor de contraseñas. Ninguna cuenta puede consultar datos clínicos antes de completar el doble factor.
+Al primer ingreso, cambie la contraseña temporal. Si el autenticador está habilitado, configúrelo antes de consultar datos clínicos. Guarde los códigos de recuperación en su gestor de contraseñas porque se muestran una sola vez.
+
+El autenticador se exige de forma predeterminada. Con `AUTHENTICATOR_ENABLED=false` en la configuración privada, el inicio de sesión y la confirmación de identidad para acciones sensibles se hacen con contraseña en esa instancia. Reinicie el servidor y vuelva a iniciar sesión después de cambiar el ajuste.
+
+Con el autenticador habilitado, `LOCAL_PASSWORD_LOGIN=true` permite entrar con contraseña a los módulos clínicos después de completar la inscripción inicial. Solo funciona en Windows con HTTPS local directo en `127.0.0.1`. Las acciones sensibles siguen requiriendo doble factor.
 
 El certificado local está instalado en la cuenta actual de Windows y expira al año. Otras cuentas de Windows necesitan su propia configuración de confianza. No omita advertencias de certificado: compruebe la vigencia y ejecute el procedimiento de renovación indicado en [seguridad.md](docs/seguridad.md).
 
@@ -43,7 +47,7 @@ La agrupación conserva los motores, las cuentas y los puertos de las bases; no 
 
 Los controles se aplican en la API. La migración conserva un administrador inicial y asigna consulta a las demás cuentas existentes; el administrador debe revisar y asignar sus permisos. Los perfiles autorizados para lectura pueden consultar los pacientes de esta institución; no existe segmentación por equipo asistencial o por paciente.
 
-Administrar cuentas, importar, exportar y eliminar/restaurar exige haber confirmado la contraseña y el doble factor en los últimos diez minutos, desde **Seguridad de mi cuenta**. Los cambios de permisos y estado revocan las sesiones de la cuenta afectada. Siempre debe permanecer un administrador activo.
+Administrar cuentas, importar, exportar y eliminar/restaurar exige haber confirmado la identidad en los últimos diez minutos desde **Seguridad de mi cuenta**. Use la contraseña y, cuando esté habilitado, el código del autenticador. Los cambios de permisos y estado revocan las sesiones de la cuenta afectada. Siempre debe permanecer un administrador activo.
 
 Reautenticarse no prolonga el límite absoluto de la sesión. Los cambios de contraseña y recuperación rotan la cookie actual. Si falla un cierre por conexión, la aplicación conserva una marca sin credenciales y reintenta revocarlo antes de restaurar acceso tras una recarga o un nuevo inicio.
 

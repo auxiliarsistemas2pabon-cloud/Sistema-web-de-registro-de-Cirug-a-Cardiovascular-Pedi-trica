@@ -8,7 +8,10 @@ Object.assign(process.env, { NODE_ENV: 'development', LOCAL_HTTPS: 'false', TRUS
   DB_HOST: '127.0.0.1', DB_PORT: '1', DB_USER: 'prueba', DB_PASSWORD: 'prueba', DB_NAME: 'prueba', MFA_ENCRYPTION_KEY: 'ab'.repeat(32) })
 const { app } = await import('../app.mjs')
 const { pool } = await import('../db.mjs')
-const { validarClave } = await import('../auth.mjs')
+const { config } = await import('../config.mjs')
+const { identificar, validarClave } = await import('../auth.mjs')
+const { completarSesion, crearSesion, nombreCookie, leerSesion } = await import('../sesiones.mjs')
+const { exigirReautenticacion } = await import('../permisos.mjs')
 const { cifrarSecreto, descifrarSecreto, crearRecuperacion, consumirRecuperacion, comprobarTotp } = await import('../mfa.mjs')
 let servidor, base
 before(async () => { servidor = app.listen(0, '127.0.0.1'); await once(servidor, 'listening'); base = `http://127.0.0.1:${servidor.address().port}/api` })
@@ -17,6 +20,55 @@ async function pedir(ruta, { method = 'GET', body, headers = {} } = {}) {
   return fetch(base + ruta, { method, headers: { ...(method === 'GET' || method === 'OPTIONS' ? {} : { 'Content-Type': 'application/json', 'X-Cardio-Request': '1' }), ...headers },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) })
 }
+
+test('la sesión local mantiene el segundo factor pendiente para operaciones sensibles', async (t) => {
+  const certificado = { checkHost: () => 'localhost', checkIssued: () => true, verify: () => true }
+  const req = { app, socket: { encrypted: true, localAddress: '127.0.0.1', remoteAddress: '127.0.0.1', getX509Certificate: () => certificado },
+    headers: {}, get: () => '', method: 'POST', baseUrl: '/api/auth', path: '/login' }
+  const credenciales = { id: 'prueba', email: 'prueba@example.test', password_hash: 'hash de prueba' }
+  let usuario = { activo: true, clave_temporal: false, mfa_activo: true, password_hash: credenciales.password_hash }
+  const peticiones = []
+  const consulta = async (sql, valores) => {
+    peticiones.push({ sql, valores })
+    if (sql.startsWith('SELECT')) return [[{ ...usuario, id: credenciales.id, mfa_verificada: false, reautenticacion_reciente: null }]]
+    return [{ affectedRows: 1 }]
+  }
+  const conexion = { query: consulta, beginTransaction: async () => {}, commit: async () => {}, release: () => {} }
+  t.mock.method(pool, 'query', consulta)
+  t.mock.method(pool, 'getConnection', async () => conexion)
+  const original = config.localPasswordLogin
+  t.after(() => { config.localPasswordLogin = original })
+  config.localPasswordLogin = true
+
+  let cookie
+  const res = { clearCookie() {}, cookie(_nombre, token) { cookie = token } }
+  const crear = () => crearSesion(req, res, credenciales)
+  assert.equal((await crear()).sesionLocal, true)
+  assert.match(cookie, /^p\.[a-f0-9]{64}$/)
+  req.headers.cookie = `${nombreCookie}=${cookie}`
+  await new Promise((resolve, reject) => identificar(req, res, (error) => error ? reject(error) : resolve()))
+  assert.equal(req.pasoAuth, 'completo')
+  assert.equal(req.reautenticacionReciente, false)
+  exigirReautenticacion(req, res, (error) => assert.equal(error?.codigo, 'REAUTENTICACION_REQUERIDA'))
+
+  assert.equal(await leerSesion({ ...req, headers: { ...req.headers, 'x-forwarded-for': '127.0.0.1' } }), null)
+  assert.equal(await leerSesion({ ...req, socket: { ...req.socket, remoteAddress: '192.0.2.1' } }), null)
+  assert.equal(await leerSesion({ ...req, socket: { ...req.socket, encrypted: false } }), null)
+  config.localPasswordLogin = false
+  assert.equal(await leerSesion(req), null)
+  config.localPasswordLogin = true
+
+  const establecer = await completarSesion(conexion, req, res)
+  assert.equal(peticiones.at(-1).valores[0], true)
+  establecer()
+  assert.match(cookie, /^[a-f0-9]{64}$/)
+
+  req.headers.cookie = ''
+  usuario = { ...usuario, clave_temporal: true }
+  assert.equal((await crear()).sesionLocal, false)
+  usuario = { ...usuario, clave_temporal: false, mfa_activo: false }
+  assert.equal((await crear()).sesionLocal, false)
+})
 test('ninguna familia clínica permite datos sin sesión ni analiza cuerpos grandes sin autenticar', async () => {
   for (const ruta of ['/pacientes', '/pacientes-adultos', '/listas/opciones', '/alertas', '/indicadores', '/exportacion/pacientes', '/admin/usuarios']) assert.equal((await pedir(ruta)).status, 401)
   assert.equal((await pedir('/importaciones/lotes', { method: 'POST', body: { datos: 'x'.repeat(300_000) } })).status, 401)

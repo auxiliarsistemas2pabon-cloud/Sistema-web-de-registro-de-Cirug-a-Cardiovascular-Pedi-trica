@@ -13,8 +13,8 @@ conserva detalles de la propuesta v1; contraste los campos clínicos con las rut
 - La base solo guarda el hash SHA-256 del identificador aleatorio de sesión. Cada petición comprueba
   usuario activo, inactividad y límite absoluto; la sesión se renueva hasta ese límite.
   Cerrar sesión revoca el registro en MySQL y elimina la cookie. Desactivar al usuario revoca sus sesiones.
-- Son públicos `/salud`, `/auth/login` y `/auth/logout`. Las rutas de cambio de contraseña e inscripción/verificación MFA requieren una sesión de identificación vigente; las clínicas requieren además contraseña definitiva y MFA completado.
-- Roles: `consulta` lee datos clínicos; `registrador` añade y modifica fichas; `administrador` también gestiona usuarios/listas, importa, exporta y elimina/restaura. Todos usan MFA. Las exportaciones de indicadores tienen el mismo control que las demás exportaciones.
+- Son públicos `/salud`, `/auth/login` y `/auth/logout`. Las rutas de cambio de contraseña e inscripción/verificación MFA requieren una sesión de identificación vigente. Las rutas clínicas requieren una contraseña definitiva y el paso `completo`.
+- Roles: `consulta` lee datos clínicos; `registrador` añade y modifica fichas; `administrador` también gestiona usuarios/listas, importa, exporta y elimina/restaura. Todos siguen el modo de autenticación de la instancia. Las exportaciones de indicadores tienen el mismo control que las demás exportaciones.
 - Administrar cuentas, importar, exportar y eliminar/restaurar requiere reautenticación en los últimos diez minutos. Los permisos específicos se aplican en la propia ruta; mayúsculas, barra final y HEAD no cambian los permisos.
 - Fechas `DATE` como `"YYYY-MM-DD"`. `DATETIME` como ISO 8601 UTC. Booleanos `true/false` (nunca 0/1).
   `DECIMAL` y `BIGINT` como número JSON. `telefonos` como `string[]`. Los ids son UUID en texto.
@@ -65,17 +65,17 @@ modificar `codigo` de una opción de lista · más de 3 procedimientos.
 
 ### Autenticación
 
-- `POST /api/auth/login` `{ email, password }` → `200 { perfil, paso }` y cookie de identificación válida cinco minutos.
+- `POST /api/auth/login` `{ email, password }` → `200 { perfil, paso, autenticador_requerido }` y cookie. Por compatibilidad, el campo `email` admite tanto el correo como el usuario numérico registrado. Si quedan pasos pendientes, la identificación vale cinco minutos.
   Error 401 `CREDENCIALES_INVALIDAS` tanto para credenciales incorrectas como para cuentas inactivas.
   Máximo treinta intentos por IP y diez por identidad en quince minutos. Los de identidad se guardan en MySQL y se limpian al completar la autenticación.
 - `POST /api/auth/logout` `{}` → `204`, revoca la sesión; funciona también sin una sesión vigente.
-- `GET /api/auth/me` → `200 { perfil, paso }`. `perfil = { id, email, nombre_completo, activo, rol, clave_temporal, mfa_activo }`.
+- `GET /api/auth/me` → `200 { perfil, paso, autenticador_requerido }`. `perfil = { id, email, nombre_completo, activo, rol, clave_temporal, mfa_activo }`.
   `paso` es `clave`, `inscripcion_mfa`, `mfa` o `completo`. Solo `completo` accede a datos clínicos.
 - `POST /api/auth/clave` `{ password_actual, password_nueva, codigo? }` → `{ ok: true }` y nueva cookie. Si ya tiene MFA se requiere el TOTP actual. Revoca otras sesiones y la cookie anterior, conserva el vencimiento absoluto y exige una contraseña distinta, de al menos doce caracteres y hasta 72 bytes UTF-8. Antes de completar MFA, cambiar la contraseña no concede acceso clínico ni prolonga el desafío inicial.
 - `POST /api/auth/mfa/enrolar` `{}` → `{ secreto, qr }`, únicamente durante inscripción. El QR se genera localmente.
 - `POST /api/auth/mfa/activar` `{ codigo }` → `{ codigos_recuperacion }`. Activa MFA y rota la cookie; ocho códigos de un uso, visibles una sola vez.
 - `POST /api/auth/mfa/verificar` `{ codigo }` → `{ ok: true }`. Acepta TOTP nuevo o recuperación sin usar; rota la cookie.
-- `POST /api/auth/reauth` `{ password, codigo }` → `{ ok: true }`. Requiere una sesión completa y un TOTP nuevo; rota la cookie y confirma identidad diez minutos, conservando el vencimiento absoluto original.
+- `POST /api/auth/reauth` `{ password, codigo? }` → `{ ok: true }`. Requiere una sesión completa, la contraseña y un TOTP nuevo cuando `autenticador_requerido` es verdadero. Rota la cookie y confirma identidad diez minutos, conservando el vencimiento absoluto original.
 - `POST /api/auth/mfa/recuperacion` `{ password, codigo }` → `{ codigos_recuperacion }` y nueva cookie. Exige TOTP nuevo; invalida códigos anteriores, la cookie anterior y otras sesiones.
 - `POST /api/auth/mfa/reiniciar` `{ password, codigo }` → `{ ok: true }` y nueva cookie pendiente de inscripción. Exige TOTP nuevo o recuperación sin usar, elimina la inscripción anterior y otras sesiones, y bloquea datos hasta inscribir otro autenticador. No existe una ruta pública de restablecimiento.
 
