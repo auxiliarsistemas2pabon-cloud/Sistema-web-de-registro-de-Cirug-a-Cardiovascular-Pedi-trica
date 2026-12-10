@@ -17,7 +17,10 @@ test('Vite y sus consumidores resuelven la copia corregida, sin una segunda vers
   const provenance = JSON.parse(readFileSync('vendor/picomatch/UPSTREAM.json'))
   assert.equal(provenance.version,'4.0.7')
   for (const [file,sha] of Object.entries(provenance.original_sha256)) {
-    const hash=createHash('sha256').update(readFileSync(resolve('vendor/picomatch',file))).digest('hex')
+    // Git puede convertir los finales de línea en Windows; la procedencia se
+    // compara contra el contenido textual normalizado que publica upstream.
+    const contenido = readFileSync(resolve('vendor/picomatch',file), 'utf8').replaceAll('\r\n', '\n')
+    const hash=createHash('sha256').update(contenido).digest('hex')
     if(file==='lib/parse.js')assert.notEqual(hash,sha,'El aviso no se corrige cambiando solo el nombre o versión.')
     else assert.equal(hash,sha,file+' conserva el original')
   }

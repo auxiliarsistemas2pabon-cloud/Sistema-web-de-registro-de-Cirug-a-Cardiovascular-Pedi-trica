@@ -1,5 +1,5 @@
-FROM mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+FROM mysql:8.4@sha256:32e5836cf9530d670b55a27114f647c7d6bca27efacb87b47f83b41e7362c378
 # El servidor se inicia como mysql; no utiliza mysqlsh/Python ni el cambio de usuario con gosu.
 USER root
-RUN microdnf remove -y mysql-shell && microdnf clean all && rm -f /usr/local/bin/gosu
+RUN microdnf update -y && microdnf remove -y mysql-shell && microdnf clean all && rm -f /usr/local/bin/gosu
 USER mysql
