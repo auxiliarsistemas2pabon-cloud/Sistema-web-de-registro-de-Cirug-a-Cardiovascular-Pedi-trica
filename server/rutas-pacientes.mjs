@@ -76,7 +76,9 @@ rutasPacientes.get('/', asincrono(async (req, res) => {
     parametros.push(q.fechaCirugiaHasta)
   }
 
-  const filas = await todas(pool, `${SQL_RESUMEN} WHERE ${condiciones.join(' AND ')} ORDER BY p.numero_paciente DESC LIMIT 1000`, parametros)
+  // La fecha de cirugía es el orden clínico estable. Los registros sin fecha quedan al final
+  // y el número de ficha rompe empates de forma determinista.
+  const filas = await todas(pool, `${SQL_RESUMEN} WHERE ${condiciones.join(' AND ')} ORDER BY c.fecha_cirugia IS NULL, c.fecha_cirugia ASC, p.numero_paciente ASC LIMIT 1000`, parametros)
   res.json(filas.map(resumenApi))
 }))
 

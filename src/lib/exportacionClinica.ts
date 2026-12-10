@@ -43,6 +43,9 @@ const CIRUGIA_Y_POSTOPERATORIO: readonly ColumnaClinica[] = [
 ]
 
 const SEGUIMIENTO: readonly ColumnaClinica[] = [
+  ['tipo_control', 'Tipo de control'],
+  ['control_realizado', '¿Se realizó el control?'],
+  ['fecha_control_cirugia', 'Fecha de control'],
   ['fecha_llamada_15_dias', 'Fecha de llamada de los 15 días'],
   ['persona_recibe_llamada', 'Persona que recibe la llamada'],
   ['reingreso_30_dias', 'Reingreso en los primeros 30 días'],
@@ -62,7 +65,6 @@ export const columnasExportacionClinica: Record<GrupoActivo, readonly ColumnaCli
     ...IDENTIDAD,
     ['rachs', 'Escala RACHS-1'],
     ...CIRUGIA_Y_POSTOPERATORIO,
-    ['fecha_control_cirugia', 'Fecha de control cardiovascular o pediátrico'],
     ...ANTES_DE_LA_LLAMADA,
     ...SEGUIMIENTO,
   ],
@@ -72,7 +74,6 @@ export const columnasExportacionClinica: Record<GrupoActivo, readonly ColumnaCli
     ...IDENTIDAD,
     ['euroscore', 'Escala EuroSCORE (%)'],
     ...CIRUGIA_Y_POSTOPERATORIO,
-    ['fecha_control_cirugia', 'Fecha de control por cirugía cardiovascular'],
     ...ANTES_DE_LA_LLAMADA,
     ['llamado_15_dias', 'Llamado 15 días'],
     ...SEGUIMIENTO,
@@ -81,12 +82,17 @@ export const columnasExportacionClinica: Record<GrupoActivo, readonly ColumnaCli
 
 const RESPUESTAS = new Set([
   'uso_cec', 'cierre_esternal_diferido', 'extubacion_quirofano',
-  'rehabilitacion_cardiaca', 'llamado_15_dias', 'reingreso_30_dias',
+  'rehabilitacion_cardiaca', 'llamado_15_dias', 'reingreso_30_dias', 'control_realizado',
 ])
 const TEXTO_RESPUESTA: Record<string, string> = { SI: 'Sí', NO: 'No', NA: 'No aplica' }
+const TEXTO_CONTROL: Record<string, string> = {
+  CIRUGIA_CARDIOVASCULAR: 'Cirugía cardiovascular',
+  CARDIOLOGIA: 'Cardiología',
+  PEDIATRIA: 'Pediatría',
+}
 const ESPECIFICACIONES = new Set(['sexo', 'eps', 'diagnostico', 'condicion_salida', 'estado_herida', 'causa_reingreso'])
 const CAMPOS_SEGUIMIENTO = new Set([
-  'fecha_control_cirugia', 'llamado_15_dias',
+  'tipo_control', 'control_realizado', 'fecha_control_cirugia', 'llamado_15_dias',
   ...ANTES_DE_LA_LLAMADA.map(([clave]) => clave),
   ...SEGUIMIENTO.map(([clave]) => clave),
 ])
@@ -125,6 +131,7 @@ export function valorExportacionClinica(clave: string, fila: FilaExportacion): V
   if ((clave === 'tiempo_cec_min' || clave === 'tiempo_clamp_min') && fila.uso_cec !== 'SI') return null
 
   if (clave === 'procedimientos') return procedimientosDe(fila)
+  if (clave === 'tipo_control') return TEXTO_CONTROL[String(fila[clave] ?? '')] ?? (fila[clave] as ValorClinico)
   if (clave === 'telefonos') {
     const telefono = fila.telefonos || fila.telefono
     return telefono ? String(telefono) : fila.sin_telefono ? 'No tiene' : null

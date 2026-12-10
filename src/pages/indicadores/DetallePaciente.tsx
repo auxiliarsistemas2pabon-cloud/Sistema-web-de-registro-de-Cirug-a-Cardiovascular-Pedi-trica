@@ -70,6 +70,8 @@ export interface Detalle {
   condicion_salida: string | null
   fallecido: boolean
   seguimiento_no_aplica: boolean
+  tipo_control: string | null
+  control_realizado: 'SI' | 'NO' | null
   fecha_control_cirugia: string | null
   rehabilitacion_cardiaca: SiNo
   estado_herida: string | null
@@ -238,9 +240,9 @@ export function FichaDetalle({ d, adultos }: { d: Detalle; adultos: boolean }) {
         }
       >
         <dl className={claseDatos}>
-          <Dato etiqueta={adultos ? 'Control por cirugía cardiovascular' : 'Control por cirugía cardiovascular / cardiología o pediátrica'}>
-            {fecha(d.fecha_control_cirugia)}
-          </Dato>
+          <Dato etiqueta="Tipo de control">{d.tipo_control}</Dato>
+          <Dato etiqueta="Control realizado">{siNo(d.control_realizado)}</Dato>
+          <Dato etiqueta="Fecha de control">{fecha(d.fecha_control_cirugia)}</Dato>
           <Dato etiqueta="Rehabilitación cardíaca">{siNo(d.rehabilitacion_cardiaca)}</Dato>
           <Dato etiqueta="Estado de la herida quirúrgica" ancho>{d.estado_herida}</Dato>
           {adultos && <Dato etiqueta="Llamado 15 días">{siNo(d.llamado_15_dias)}</Dato>}

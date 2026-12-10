@@ -362,6 +362,8 @@ export async function guardarSeguimientoAdulto(conexion, usuario, episodioId, cu
 
   const v = new Validador(cuerpo)
   const datos = {
+    tipo_control: v.opcion('tipo_control', ['CIRUGIA_CARDIOVASCULAR', 'CARDIOLOGIA', 'PEDIATRIA']),
+    control_realizado: v.opcion('control_realizado', ['SI', 'NO']),
     fecha_control_cirugia: v.fecha('fecha_control_cirugia'),
     rehabilitacion_cardiaca: v.opcion('rehabilitacion_cardiaca', ['SI', 'NO', 'NA']),
     estado_herida_id: v.id('estado_herida_id'),
@@ -379,6 +381,13 @@ export async function guardarSeguimientoAdulto(conexion, usuario, episodioId, cu
   v.finalizar()
 
   await normalizarReingresoYHerida(conexion, datos)
+  if (datos.control_realizado === 'SI' && !datos.fecha_control_cirugia) {
+    throw reglaNegocio('Si el control se realizó, registre la fecha del control.')
+  }
+  if (datos.control_realizado === 'NO') {
+    datos.fecha_control_cirugia = null
+    if (!datos.observaciones?.trim()) throw reglaNegocio('Si el control no se realizó, registre una observación.')
+  }
   const salida = await una(conexion, 'SELECT fecha_salida FROM postoperatorio_adultos WHERE episodio_id = ?', [episodioId])
   // Regla silenciosa: si la llamada no se hizo, no hay fecha ni persona que la recibiera. Si se hizo,
   // su fecha es la del día en que se llamó: no puede ser futura ni anterior al egreso.

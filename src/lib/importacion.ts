@@ -66,6 +66,8 @@ const ALIAS: Record<string, string[]> = {
     'fecha control cirugia', 'fecha control cirugía', 'fecha control por cirugia cardiovascular',
     'fecha de control por cirugía cardiovascular / cardiología o pediátrica',
   ],
+  tipo_control: ['tipo de control', 'especialidad del control', 'control por'],
+  control_realizado: ['control realizado', 'se realizo el control', 'se realizó el control'],
   rehabilitacion_cardiaca: ['terapia de rehabilitacion cardiaca', 'terapia de rehabilitación cardíaca', 'rehabilitacion cardiaca', 'rehabilitación cardíaca'],
   estado_herida: ['estado de la herida quirurgica', 'estado de la herida quirúrgica', 'estado herida', 'estado de herida quirugica', 'estado de herida quirurgica'],
   fecha_llamada_15_dias: [
@@ -444,13 +446,21 @@ export function normalizarFilaImportacion(
   }
   const esMuerte = opcionPorId(opciones, 'CONDICION_SALIDA', condicionSalidaId)?.codigo === 'MUERTE'
   const seguimientoTieneDatos = moduloTieneDatos([
-    valorDe(datosOriginales, 'fecha_control_cirugia'), valorDe(datosOriginales, 'rehabilitacion_cardiaca'), valorDe(datosOriginales, 'estado_herida'),
+    valorDe(datosOriginales, 'tipo_control'), valorDe(datosOriginales, 'control_realizado'), valorDe(datosOriginales, 'fecha_control_cirugia'), valorDe(datosOriginales, 'rehabilitacion_cardiaca'), valorDe(datosOriginales, 'estado_herida'),
     valorDe(datosOriginales, 'fecha_llamada_15_dias'), valorDe(datosOriginales, 'persona_recibe_llamada'), reingreso,
     fechaReingreso, valorDe(datosOriginales, 'causa_reingreso'), valorDe(datosOriginales, 'observaciones'),
   ])
   if (seguimientoTieneDatos && !postoperatorio) errores.push('No puede importar seguimiento sin datos postoperatorios y de egreso.')
   const seguimiento = seguimientoTieneDatos && !esMuerte && postoperatorio
     ? {
+        tipo_control: (() => {
+          const textoControl = clave(valorDe(datosOriginales, 'tipo_control'))
+          return textoControl.includes('cardiolog') ? 'CARDIOLOGIA' : textoControl.includes('pediatr') ? 'PEDIATRIA' : textoControl.includes('cirugia') ? 'CIRUGIA_CARDIOVASCULAR' : null
+        })(),
+        control_realizado: (() => {
+          const textoControl = clave(valorDe(datosOriginales, 'control_realizado'))
+          return textoControl === 'si' ? 'SI' : textoControl === 'no' ? 'NO' : null
+        })(),
         fecha_control_cirugia: fechaIso(valorDe(datosOriginales, 'fecha_control_cirugia'), 'Fecha de control', errores),
         rehabilitacion_cardiaca: siNo(valorDe(datosOriginales, 'rehabilitacion_cardiaca'), 'Rehabilitación cardíaca', errores, true),
         estado_herida_id: opcionId(opciones, 'ESTADO_HERIDA', valorDe(datosOriginales, 'estado_herida'), 'Estado de la herida', errores),
@@ -468,6 +478,7 @@ export function normalizarFilaImportacion(
   if (seguimiento) {
     seguimiento.estado_modulo = calcularEstadoModulo5({
       fechaControl: seguimiento.fecha_control_cirugia ?? '',
+      observaciones: seguimiento.observaciones ?? '',
       rehabilitacionCardiaca: seguimiento.rehabilitacion_cardiaca ?? '',
       estadoHeridaId: seguimiento.estado_herida_id ?? '',
       fechaLlamada15Dias: seguimiento.fecha_llamada_15_dias ?? '',

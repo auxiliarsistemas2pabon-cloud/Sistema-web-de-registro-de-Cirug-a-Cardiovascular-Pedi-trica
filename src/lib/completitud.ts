@@ -119,6 +119,9 @@ export function calcularEstadoModulo5(v: {
   /** Campos con un "Otro…" elegido y sin escribir cuál (sinEspecificar en lib/opciones.ts). */
   sinEspecificar?: string[]
   fechaControl: string
+  tipoControl?: string
+  controlRealizado?: string
+  observaciones: string
   rehabilitacionCardiaca: string
   estadoHeridaId: string
   fechaLlamada15Dias: string
@@ -128,7 +131,10 @@ export function calcularEstadoModulo5(v: {
   causaReingresoId: string
 }): ResultadoCompletitud {
   const faltantes: string[] = []
-  if (!v.fechaControl) faltantes.push('Fecha de control por cirugía cardiovascular / cardiología o pediátrica')
+  if (v.tipoControl !== undefined && !v.tipoControl) faltantes.push('Tipo de control')
+  if (v.controlRealizado === 'SI' && !v.fechaControl) faltantes.push('Fecha de control')
+  else if (v.controlRealizado !== 'NO' && v.controlRealizado === undefined && !v.fechaControl) faltantes.push('Fecha de control por cirugía cardiovascular / cardiología o pediátrica')
+  if (v.controlRealizado === 'NO' && v.observaciones.trim() === '') faltantes.push('Observaciones del control no realizado')
   if (!v.rehabilitacionCardiaca) faltantes.push('Terapia de rehabilitación cardíaca')
   if (!v.estadoHeridaId) faltantes.push('Estado de la herida quirúrgica')
   if (!v.fechaLlamada15Dias) faltantes.push('Fecha de la llamada')
@@ -235,6 +241,9 @@ export function calcularEstadoModulo5Adulto(v: {
   /** Campos con un "Otro…" elegido y sin escribir cuál (sinEspecificar en lib/opciones.ts). */
   sinEspecificar?: string[]
   fechaControl: string
+  tipoControl?: string
+  controlRealizado?: string
+  observaciones: string
   rehabilitacionCardiaca: string
   estadoHeridaId: string
   llamado15Dias: string
@@ -245,7 +254,10 @@ export function calcularEstadoModulo5Adulto(v: {
   causaReingresoId: string
 }): ResultadoCompletitud {
   const faltantes: string[] = []
-  if (!v.fechaControl) faltantes.push('Fecha de control por cirugía cardiovascular')
+  if (v.tipoControl !== undefined && !v.tipoControl) faltantes.push('Tipo de control')
+  if (v.controlRealizado === 'SI' && !v.fechaControl) faltantes.push('Fecha de control')
+  else if (v.controlRealizado !== 'NO' && v.controlRealizado === undefined && !v.fechaControl) faltantes.push('Fecha de control por cirugía cardiovascular')
+  if (v.controlRealizado === 'NO' && v.observaciones.trim() === '') faltantes.push('Observaciones del control no realizado')
   if (!v.rehabilitacionCardiaca) faltantes.push('Terapia de rehabilitación cardíaca')
   if (!v.estadoHeridaId) faltantes.push('Estado de la herida quirúrgica')
   if (!v.llamado15Dias) faltantes.push('Llamado 15 días')

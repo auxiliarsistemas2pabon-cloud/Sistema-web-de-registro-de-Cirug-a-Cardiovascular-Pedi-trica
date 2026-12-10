@@ -223,6 +223,8 @@ const tablas = [
     id CHAR(36) PRIMARY KEY,
     paciente_id CHAR(36) NOT NULL UNIQUE,
     no_aplica BOOLEAN NOT NULL DEFAULT false,
+    tipo_control ENUM('CIRUGIA_CARDIOVASCULAR','CARDIOLOGIA','PEDIATRIA') NULL,
+    control_realizado ENUM('SI','NO') NULL,
     fecha_control_cirugia DATE NULL,
     rehabilitacion_cardiaca ENUM('SI','NO','NA') NULL,
     estado_herida_id CHAR(36) NULL,
@@ -412,6 +414,8 @@ const tablas = [
     id CHAR(36) PRIMARY KEY,
     paciente_id CHAR(36) NOT NULL UNIQUE,
     no_aplica BOOLEAN NOT NULL DEFAULT false,
+    tipo_control ENUM('CIRUGIA_CARDIOVASCULAR','CARDIOLOGIA','PEDIATRIA') NULL,
+    control_realizado ENUM('SI','NO') NULL,
     fecha_control_cirugia DATE NULL,
     rehabilitacion_cardiaca ENUM('SI','NO','NA') NULL,
     estado_herida_id CHAR(36) NULL,
@@ -501,6 +505,10 @@ const alteraciones = [
   ['cirugias_adultos_procedimientos', 'numero_implante_no_aplica', `ALTER TABLE cirugias_adultos_procedimientos ADD COLUMN numero_implante_no_aplica BOOLEAN NOT NULL DEFAULT false AFTER numero_implante`],
   // Adultos solo guardaban si se hizo la llamada (Sí/No); ahora también el día en que se hizo.
   ['seguimientos_adultos', 'fecha_llamada_15_dias', `ALTER TABLE seguimientos_adultos ADD COLUMN fecha_llamada_15_dias DATE NULL AFTER llamado_15_dias`],
+  ['seguimientos', 'tipo_control', `ALTER TABLE seguimientos ADD COLUMN tipo_control ENUM('CIRUGIA_CARDIOVASCULAR','CARDIOLOGIA','PEDIATRIA') NULL AFTER no_aplica`],
+  ['seguimientos', 'control_realizado', `ALTER TABLE seguimientos ADD COLUMN control_realizado ENUM('SI','NO') NULL AFTER tipo_control`],
+  ['seguimientos_adultos', 'tipo_control', `ALTER TABLE seguimientos_adultos ADD COLUMN tipo_control ENUM('CIRUGIA_CARDIOVASCULAR','CARDIOLOGIA','PEDIATRIA') NULL AFTER no_aplica`],
+  ['seguimientos_adultos', 'control_realizado', `ALTER TABLE seguimientos_adultos ADD COLUMN control_realizado ENUM('SI','NO') NULL AFTER tipo_control`],
 ]
 
 // Llaves foráneas de las columnas de lista agregadas arriba (las de las tablas originales van en su CREATE TABLE).
@@ -817,6 +825,17 @@ export async function inicializarBase(pool, admin) {
   })
 
   for (const [tabla, columna] of columnasRetiradas) await quitarColumnaSiExiste(pool, tabla, columna)
+
+  // Repara catálogos antiguos que se importaron sin códigos estables. Solo la opción explícita
+  // «Valvulopatías» activa el campo de tipo; diagnósticos congénitos como PCA nunca deben hacerlo.
+  await pool.query(`
+    UPDATE opciones_lista o JOIN categorias_lista c ON c.id = o.categoria_id
+    SET o.codigo = 'VALVULOPATIAS'
+    WHERE c.codigo = 'DIAGNOSTICO' AND o.valor = 'Valvulopatías' AND (o.codigo IS NULL OR o.codigo = '')`)
+  await pool.query(`
+    UPDATE opciones_lista o JOIN categorias_lista c ON c.id = o.categoria_id
+    SET o.codigo = NULL
+    WHERE c.codigo = 'DIAGNOSTICO' AND o.valor = 'Persistencia del conducto arterioso (PCA)' AND o.codigo = 'VALVULOPATIAS'`)
 
   for (const [codigo, nombre] of categorias) {
     await pool.query('INSERT IGNORE INTO categorias_lista (id, codigo, nombre) VALUES (?, ?, ?)', [nuevoId(), codigo, nombre])

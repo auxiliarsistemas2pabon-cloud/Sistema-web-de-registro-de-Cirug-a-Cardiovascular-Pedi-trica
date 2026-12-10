@@ -13,6 +13,8 @@ import { AvisoInformativo, Cargando, MensajeError } from '../../components/Estad
 
 interface SeguimientoAdultoDetalle {
   no_aplica: boolean
+  tipo_control: 'CIRUGIA_CARDIOVASCULAR' | 'CARDIOLOGIA' | 'PEDIATRIA' | null
+  control_realizado: 'SI' | 'NO' | null
   fecha_control_cirugia: string | null
   rehabilitacion_cardiaca: 'SI' | 'NO' | 'NA' | null
   estado_herida_id: string | null
@@ -28,6 +30,8 @@ interface SeguimientoAdultoDetalle {
 }
 
 interface Valores {
+  tipo_control: 'CIRUGIA_CARDIOVASCULAR' | 'CARDIOLOGIA' | 'PEDIATRIA' | ''
+  control_realizado: 'SI' | 'NO' | ''
   fecha_control_cirugia: string
   rehabilitacion_cardiaca: 'SI' | 'NO' | 'NA' | ''
   estado_herida_id: string
@@ -63,6 +67,8 @@ function useSeguimientoAdulto(pacienteId: string, episodioId: string) {
 
 function valoresIniciales(s: SeguimientoAdultoDetalle | null): Valores {
   return {
+    tipo_control: s?.tipo_control ?? '',
+    control_realizado: s?.control_realizado ?? (s?.fecha_control_cirugia ? 'SI' : ''),
     fecha_control_cirugia: s?.fecha_control_cirugia ?? '',
     rehabilitacion_cardiaca: s?.rehabilitacion_cardiaca ?? '',
     estado_herida_id: s?.estado_herida_id ?? '',
@@ -97,6 +103,7 @@ export function Modulo5FormAdulto({ pacienteId, episodioId }: { pacienteId: stri
   }, [data, reset])
 
   const reingreso = watch('reingreso_30_dias')
+  const controlRealizado = watch('control_realizado')
   const llamado = watch('llamado_15_dias')
 
   if (isLoading) return <Cargando />
@@ -170,6 +177,9 @@ export function Modulo5FormAdulto({ pacienteId, episodioId }: { pacienteId: stri
         { etiqueta: 'Causa de reingreso', esOtro: especificar.causa, texto: valores.causa_reingreso_otro },
       ]),
       fechaControl: valores.fecha_control_cirugia,
+      tipoControl: valores.tipo_control,
+      controlRealizado: valores.control_realizado,
+      observaciones: valores.observaciones,
       rehabilitacionCardiaca: valores.rehabilitacion_cardiaca,
       estadoHeridaId: valores.estado_herida_id,
       llamado15Dias: valores.llamado_15_dias,
@@ -183,7 +193,9 @@ export function Modulo5FormAdulto({ pacienteId, episodioId }: { pacienteId: stri
 
     try {
       await api.put(`/pacientes-adultos/${pacienteId}/episodios/${episodioId}/seguimiento`, {
-        fecha_control_cirugia: valores.fecha_control_cirugia || null,
+        tipo_control: valores.tipo_control || null,
+        control_realizado: valores.control_realizado || null,
+        fecha_control_cirugia: valores.control_realizado === 'NO' ? null : valores.fecha_control_cirugia || null,
         rehabilitacion_cardiaca: valores.rehabilitacion_cardiaca || null,
         estado_herida_id: valores.estado_herida_id || null,
         estado_herida_otro: especificar.herida ? valores.estado_herida_otro.trim() || null : null,
@@ -215,8 +227,21 @@ export function Modulo5FormAdulto({ pacienteId, episodioId }: { pacienteId: stri
         <div className="space-y-5">
           <SeccionFormulario titulo="Control posterior">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <Campo etiqueta="Fecha de control por cirugía cardiovascular *">
-                <input type="date" {...register('fecha_control_cirugia')} className={claseInput} />
+              <Campo etiqueta="Tipo de control *">
+                <select {...register('tipo_control')} className={claseInput}>
+                  <option value="">Seleccione…</option>
+                  <option value="CIRUGIA_CARDIOVASCULAR">Cirugía cardiovascular</option>
+                  <option value="CARDIOLOGIA">Cardiología</option>
+                  <option value="PEDIATRIA">Pediatría</option>
+                </select>
+              </Campo>
+              <Campo etiqueta="¿Se realizó el control? *">
+                <select {...register('control_realizado')} className={claseInput}>
+                  <option value="">Seleccione…</option><option value="SI">Sí</option><option value="NO">No</option>
+                </select>
+              </Campo>
+              <Campo etiqueta="Fecha de control">
+                <input type="date" disabled={controlRealizado !== 'SI'} {...register('fecha_control_cirugia')} className={claseInput} />
               </Campo>
 
               <Campo etiqueta="Terapia de rehabilitación cardíaca *">
@@ -302,7 +327,7 @@ export function Modulo5FormAdulto({ pacienteId, episodioId }: { pacienteId: stri
             <textarea
               rows={4}
               aria-label="Observaciones"
-              placeholder="Notas adicionales del seguimiento (opcional)"
+              placeholder={controlRealizado === 'NO' ? 'Indique por qué no se realizó el control' : 'Notas adicionales del seguimiento (opcional)'}
               {...register('observaciones')}
               className={claseInput}
             />

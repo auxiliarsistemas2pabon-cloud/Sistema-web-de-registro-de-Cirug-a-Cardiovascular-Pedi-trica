@@ -615,6 +615,8 @@ export async function guardarSeguimiento(conexion, usuario, pacienteId, cuerpo) 
 
   const v = new Validador(cuerpo)
   const datos = {
+    tipo_control: v.opcion('tipo_control', ['CIRUGIA_CARDIOVASCULAR', 'CARDIOLOGIA', 'PEDIATRIA']),
+    control_realizado: v.opcion('control_realizado', ['SI', 'NO']),
     fecha_control_cirugia: v.fecha('fecha_control_cirugia'),
     rehabilitacion_cardiaca: v.opcion('rehabilitacion_cardiaca', ['SI', 'NO', 'NA']),
     estado_herida_id: v.id('estado_herida_id'),
@@ -631,6 +633,13 @@ export async function guardarSeguimiento(conexion, usuario, pacienteId, cuerpo) 
   v.finalizar()
 
   await normalizarReingresoYHerida(conexion, datos)
+  if (datos.control_realizado === 'SI' && !datos.fecha_control_cirugia) {
+    throw reglaNegocio('Si el control se realizó, registre la fecha del control.')
+  }
+  if (datos.control_realizado === 'NO') {
+    datos.fecha_control_cirugia = null
+    if (!datos.observaciones?.trim()) throw reglaNegocio('Si el control no se realizó, registre una observación.')
+  }
   if (datos.reingreso_30_dias === 'SI') {
     const salida = await una(conexion, 'SELECT fecha_salida FROM postoperatorio WHERE paciente_id = ?', [pacienteId])
     if (salida?.fecha_salida) {

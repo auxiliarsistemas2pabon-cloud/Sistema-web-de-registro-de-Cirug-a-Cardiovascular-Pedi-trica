@@ -84,7 +84,8 @@ rutasPacientesAdultos.get('/', asincrono(async (req, res) => {
     parametros.push(q.fechaCirugiaHasta)
   }
 
-  const filas = await todas(pool, `${sqlResumen(q.incluirFechas === '1')} WHERE ${condiciones.join(' AND ')} ORDER BY p.numero_paciente DESC LIMIT 1000`, parametros)
+  // Adultos también se muestran por fecha de cirugía, no por el número de ficha.
+  const filas = await todas(pool, `${sqlResumen(q.incluirFechas === '1')} WHERE ${condiciones.join(' AND ')} ORDER BY c.fecha_cirugia IS NULL, c.fecha_cirugia ASC, p.numero_paciente ASC, ultimo.numero_episodio ASC LIMIT 1000`, parametros)
   res.json(filas.map(resumenApi))
 }))
 

@@ -929,7 +929,7 @@ async function detallePaciente({ tablas, columnas, desdeCirugia, uniones, fechaP
       po.fecha_traslado_intermedio, po.traslado_intermedio_no_aplica, ${sqlDiasUci('c', 'po')} AS dias_uci,
       po.fecha_salida, ${sqlDiasHospitalizacion('c', 'po')} AS dias_hospitalizacion,
       ${conEspecificacion('cs.valor', 'po.condicion_salida_otro')} AS condicion_salida, (cs.codigo = 'MUERTE') AS fallecido,
-      (s.no_aplica = 1) AS seguimiento_no_aplica, s.fecha_control_cirugia, s.rehabilitacion_cardiaca,
+      (s.no_aplica = 1) AS seguimiento_no_aplica, s.tipo_control, s.control_realizado, s.fecha_control_cirugia, s.rehabilitacion_cardiaca,
       ${conEspecificacion('eh.valor', 's.estado_herida_otro')} AS estado_herida,
       s.persona_recibe_llamada, s.reingreso_30_dias, s.fecha_reingreso,
       ${conEspecificacion('cr.valor', 's.causa_reingreso_otro')} AS causa_reingreso, s.observaciones,
@@ -1072,7 +1072,7 @@ const SQL_EXPORTACION = {
       ${listaConEspecificacion('postoperatorio_complicaciones_pop', 'postoperatorio_id', 'po.id', 'complicacion_id')} AS complicacion_pop,
       po.fecha_traslado_intermedio, po.traslado_intermedio_no_aplica, ${sqlDiasUci('c', 'po')} AS dias_uci, po.fecha_salida, ${sqlDiasHospitalizacion('c', 'po')} AS dias_hospitalizacion,
       condicion_salida.valor AS condicion_salida, po.condicion_salida_otro,
-      s.no_aplica AS seguimiento_no_aplica, s.fecha_control_cirugia, s.rehabilitacion_cardiaca, estado_herida.valor AS estado_herida, s.estado_herida_otro, s.fecha_llamada_15_dias,
+      s.no_aplica AS seguimiento_no_aplica, s.tipo_control, s.control_realizado, s.fecha_control_cirugia, s.rehabilitacion_cardiaca, estado_herida.valor AS estado_herida, s.estado_herida_otro, s.fecha_llamada_15_dias,
       s.persona_recibe_llamada, s.reingreso_30_dias, s.fecha_reingreso, causa_reingreso.valor AS causa_reingreso, s.causa_reingreso_otro, s.observaciones
     FROM pacientes p
     LEFT JOIN diagnosticos d ON d.paciente_id = p.id
@@ -1107,7 +1107,7 @@ const SQL_EXPORTACION = {
       ${listaConEspecificacion('postoperatorio_adultos_complicaciones_pop', 'postoperatorio_id', 'po.id', 'complicacion_id')} AS complicacion_pop,
       po.fecha_traslado_intermedio, po.traslado_intermedio_no_aplica, ${sqlDiasUci('c', 'po')} AS dias_uci, po.fecha_salida, ${sqlDiasHospitalizacion('c', 'po')} AS dias_hospitalizacion,
       condicion_salida.valor AS condicion_salida, po.condicion_salida_otro,
-      s.no_aplica AS seguimiento_no_aplica, s.fecha_control_cirugia, s.rehabilitacion_cardiaca, estado_herida.valor AS estado_herida, s.estado_herida_otro,
+      s.no_aplica AS seguimiento_no_aplica, s.tipo_control, s.control_realizado, s.fecha_control_cirugia, s.rehabilitacion_cardiaca, estado_herida.valor AS estado_herida, s.estado_herida_otro,
       s.llamado_15_dias, s.fecha_llamada_15_dias, s.persona_recibe_llamada, s.reingreso_30_dias, s.fecha_reingreso,
       causa_reingreso.valor AS causa_reingreso, s.causa_reingreso_otro, s.observaciones
     FROM pacientes_adultos p
@@ -1137,7 +1137,9 @@ async function filasExportacion(grupo, cirugiaIds) {
   const conexion = await pool.getConnection()
   try {
     await conexion.query('SET SESSION group_concat_max_len = 1000000')
-    const orden = grupo === 'adultos' ? 'p.numero_paciente, ep.numero_episodio' : 'p.numero_paciente'
+    const orden = grupo === 'adultos'
+      ? 'c.fecha_cirugia IS NULL, c.fecha_cirugia ASC, p.numero_paciente ASC, ep.numero_episodio ASC'
+      : 'c.fecha_cirugia IS NULL, c.fecha_cirugia ASC, p.numero_paciente ASC'
     const [filas] = await conexion.query(
       `${SQL_EXPORTACION[grupo]} ${cirugiaIds ? 'AND c.id IN (?)' : ''} ORDER BY ${orden}`,
       cirugiaIds ? [cirugiaIds] : [],
