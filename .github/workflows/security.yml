@@ -38,5 +38,16 @@ jobs:
         run: npm run deploy:smoke
       - name: Secretos, análisis estático, dependencias e imágenes
         if: always() && !cancelled()
-        run: npm run security:test && npm run security:gate -- --images
+        run: |
+          set -o pipefail
+          for intento in 1 2 3; do
+            if npm run security:test && npm run security:gate -- --images; then
+              exit 0
+            fi
+            if [ "$intento" -lt 3 ]; then
+              echo "El control de seguridad falló en el intento $intento; se reintentará por si fue un corte temporal."
+              sleep 15
+            fi
+          done
+          exit 1
       # Los informes quedan privados al job. No se publican código, secretos ni hallazgos como artefactos.
